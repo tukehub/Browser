@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.tukehub.tubelite"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.3.2"
+        versionCode = 6
+        versionName = "0.3.3"
         // Your S25 Ultra is 64-bit ARM; leaving out the other CPU types keeps the APK far smaller.
         ndk { abiFilters += listOf("arm64-v8a") }
     }

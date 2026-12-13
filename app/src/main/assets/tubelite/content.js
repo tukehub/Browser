@@ -115,6 +115,7 @@
   let swallowUntil = 0;
   const onTap = (e) => {
     if (!cfg.tapShowsControls) return;
+    if (ownClick || swipeInProgress(e)) return;
     const target = e.target;
     const player = target && target.closest && target.closest('#movie_player');
     if (!player) return;
@@ -138,15 +139,22 @@
   //   up    -> fullscreen
   // Only clear, mostly vertical swipes that start on the video count.
   // ---------------------------------------------------------------------------
+  // Listeners sit on window in the capture phase, so they run before the tap
+  // tweak (on document) and before YouTube's own handlers. CSS touch-action on
+  // the player (see buildCss) stops the page from scrolling during a vertical drag.
   let swipe = null;
-  const SWIPE_MIN = 70;        // CSS pixels
-  const SWIPE_MAX_MS = 700;
+  let swipedAt = -1e9;
+  const SWIPE_MIN = 60;        // CSS pixels
+  const SWIPE_MAX_MS = 900;
 
   const playerFrom = (el) => el && el.closest && el.closest('#movie_player');
   const inControls = (el) => el.closest('.ytp-chrome-bottom, .ytp-chrome-top, .ytp-ce-element, button, a, input');
   const isFullscreen = () => !!document.fullscreenElement;
+  const swipeInProgress = (e) => (swipe && swipe.vertical) || e.timeStamp - swipedAt < 500;
+  let ownClick = false;
+  const press = (el) => { ownClick = true; try { el.click(); } finally { ownClick = false; } };
 
-  document.addEventListener('touchstart', (e) => {
+  window.addEventListener('touchstart', (e) => {
     swipe = null;
     if (!cfg.swipeGestures || e.touches.length !== 1) return;
     const player = playerFrom(e.target);
@@ -155,43 +163,55 @@
     swipe = { x: t.clientX, y: t.clientY, at: e.timeStamp, player, vertical: false };
   }, { capture: true, passive: true });
 
-  document.addEventListener('touchmove', (e) => {
-    if (!swipe || e.touches.length !== 1) return;
+  window.addEventListener('touchmove', (e) => {
+    if (!swipe) return;
+    if (e.touches.length !== 1) { swipe = null; return; }
     const t = e.touches[0];
     const dx = t.clientX - swipe.x;
     const dy = t.clientY - swipe.y;
-    if (!swipe.vertical && Math.abs(dy) > 12 && Math.abs(dy) > 2 * Math.abs(dx)) swipe.vertical = true;
-    // Keep the page from scrolling while the swipe is on the video.
+    if (!swipe.vertical && Math.abs(dy) > 12 && Math.abs(dy) > 1.5 * Math.abs(dx)) swipe.vertical = true;
     if (swipe.vertical && e.cancelable) e.preventDefault();
   }, { capture: true, passive: false });
 
-  document.addEventListener('touchend', (e) => {
+  window.addEventListener('touchcancel', () => { swipe = null; }, true);
+
+  window.addEventListener('touchend', (e) => {
     const s = swipe;
     swipe = null;
     if (!s || !s.vertical || e.timeStamp - s.at > SWIPE_MAX_MS) return;
     const t = e.changedTouches[0];
     const dy = t.clientY - s.y;
     const dx = t.clientX - s.x;
-    if (Math.abs(dy) < SWIPE_MIN || Math.abs(dy) < 2 * Math.abs(dx)) return;
+    if (Math.abs(dy) < SWIPE_MIN || Math.abs(dy) < 1.5 * Math.abs(dx)) return;
 
-    // It was a swipe, not a tap: don't let it play/pause.
+    // It was a swipe, not a tap: nothing else gets this touch, so it can't play/pause.
+    swipedAt = e.timeStamp;
     e.stopImmediatePropagation();
     if (e.cancelable) e.preventDefault();
-    swallowUntil = e.timeStamp + 400;
 
     if (dy > 0) {
       if (isFullscreen()) {
         document.exitFullscreen().catch(() => {});
       } else {
         const mini = s.player.querySelector('.ytp-miniplayer-button');
-        if (mini) mini.click();
+        if (mini) press(mini);
         else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', code: 'KeyI', keyCode: 73, bubbles: true }));
       }
     } else if (!isFullscreen()) {
       const full = s.player.querySelector('.ytp-fullscreen-button');
-      if (full) full.click();
+      if (full) press(full);
     }
   }, { capture: true, passive: false });
+
+  // Pointer and mouse events that belong to a swipe never reach the tap tweak or YouTube.
+  for (const type of ['pointerup', 'mouseup', 'click']) {
+    window.addEventListener(type, (e) => {
+      if (!ownClick && cfg.swipeGestures && swipeInProgress(e) && playerFrom(e.target)) {
+        e.stopImmediatePropagation();
+        if (e.cancelable) e.preventDefault();
+      }
+    }, { capture: true, passive: false });
+  }
 
   // ---------------------------------------------------------------------------
   // Page width and zoom: lay the desktop page out at cfg.layoutWidth CSS pixels
@@ -227,6 +247,8 @@
       'grid-shelf-view-model:has(ytm-shorts-lockup-view-model)',
       'ytm-reel-shelf-renderer'
     );
+    // Vertical drags on the video are swipes, not page scrolls.
+    const touch = cfg.swipeGestures ? '#movie_player { touch-action: pan-x pinch-zoom !important; }\n' : '';
     if (cfg.hidePlayerButtons) hide.push(
       '.ytp-miniplayer-button', '.ytp-size-button', '.ytp-remote-button', '.ytp-pip-button'
     );
@@ -243,7 +265,7 @@
     // A block of multi-line rules pasted at once also works.
     if (custom.includes('{') && !rules.includes('}')) rules = custom;
 
-    return hide.map((s) => `${s} { display: none !important; }`).join('\n') + '\n' + rules;
+    return touch + hide.map((s) => `${s} { display: none !important; }`).join('\n') + '\n' + rules;
   };
 
   let css = buildCss();
