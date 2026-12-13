@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">Tube Lite</string>
-    <string name="settings">Tube Lite settings</string>
+    <string name="app_name">ArTube</string>
+    <string name="settings">ArTube settings</string>
     <string name="channel_name">Playback</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>

@@ -1,6 +1,6 @@
-# Tube Lite
+# ArTube
 
-**[⬇ Download the latest APK](https://github.com/tukehub/Browser/releases/latest/download/tube-lite.apk)**, rebuilt on every push to `main`.
+**[⬇ Download the latest APK](https://github.com/tukehub/Browser/releases/latest/download/artube.apk)**, rebuilt on every push to `main`.
 
 A personal Android app that opens desktop YouTube full screen, keeps playing in the
 background, and applies my own tweaks. It runs on **GeckoView**, the browser engine
@@ -30,7 +30,7 @@ sends your settings and the notification's commands, the script reports play/pau
 ## Settings
 
 Tap the round gear button (bottom right) or long-press the app icon and pick
-**Tube Lite settings**. You can change:
+**ArTube settings**. You can change:
 
 - Google account: sign in, or sign out and clear site data
 - Desktop or mobile YouTube
@@ -55,12 +55,12 @@ Changes apply when you go back to the video (the page reloads).
 
 ## Install on the phone
 
-1. Uninstall the old Tube Lite 0.1/0.2 if you have it (different engine, fresh start is cleaner).
+1. Uninstall the old Tube Lite 0.1/0.2 (the earlier name) if you have it (different engine, fresh start is cleaner).
 2. Download the APK from the link at the top of this page.
 3. Settings → Security and privacy → Auto Blocker → off
    (it blocks installs from outside Play and Galaxy Store).
 4. Open the APK from My Files and allow "Install unknown apps" for My Files.
-5. Settings → Battery → Background usage limits → Never sleeping apps → add Tube Lite,
+5. Settings → Battery → Background usage limits → Never sleeping apps → add ArTube,
    so One UI doesn't stop background playback.
 6. Allow notifications when the app asks; the playback controls need them.
 

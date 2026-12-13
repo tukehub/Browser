@@ -30,7 +30,7 @@ class PlaybackService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW)
         )
-        session = MediaSession(this, "TubeLite").apply {
+        session = MediaSession(this, "ArTube").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = Player.command("play")
                 override fun onPause() = Player.command("pause")

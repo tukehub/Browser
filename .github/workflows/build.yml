@@ -34,7 +34,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tube-lite-debug-apk
+          name: artube-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
 
@@ -45,10 +45,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk tube-lite.apk
+          cp app/build/outputs/apk/debug/app-debug.apk artube.apk
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest tube-lite.apk \
+          gh release create latest artube.apk \
             --target "$GITHUB_SHA" \
-            --title "Tube Lite (latest build)" \
+            --title "ArTube (latest build)" \
             --notes "Built from commit ${GITHUB_SHA::7} on $(date -u '+%Y-%m-%d %H:%M') UTC." \
             --latest
