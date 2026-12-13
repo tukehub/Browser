@@ -448,6 +448,19 @@
     '.artube-mini .ytp-chrome-bottom, .artube-mini .ytp-chrome-top { display: none !important; }',
   ].join('\n') + '\n';
 
+  // Solid black (AMOLED) top bar, so videos don't show through it while you
+  // scroll. Covers mobile YouTube's header and desktop YouTube's masthead.
+  const BLACK_TOP_CSS = [
+    'header, #header-bar, ytm-mobile-topbar-renderer, .mobile-topbar-header, .mobile-topbar-header-content,',
+    '.mobile-topbar-header-background, #masthead-container, ytd-masthead, #masthead, ytd-masthead #background,',
+    '#player-container-id, .player-container {',
+    '  background: #000 !important; background-color: #000 !important; opacity: 1 !important;',
+    '  backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }',
+    'header::before, header::after, #header-bar::before, #header-bar::after,',
+    'ytm-mobile-topbar-renderer::before, ytm-mobile-topbar-renderer::after {',
+    '  background: #000 !important; backdrop-filter: none !important; opacity: 1 !important; }',
+  ].join('\n') + '\n';
+
   const buildCss = () => {
     const hide = [];
     if (cfg.hideEndScreens) hide.push('.ytp-ce-element', '.ytp-endscreen-content', '.html5-endscreen');
@@ -480,7 +493,7 @@
     // A block of multi-line rules pasted at once also works.
     if (custom.includes('{') && !rules.includes('}')) rules = custom;
 
-    return touch + hide.map((s) => `${s} { display: none !important; }`).join('\n') + '\n' + rules;
+    return (cfg.blackTopBar !== false ? BLACK_TOP_CSS : '') + touch + hide.map((s) => `${s} { display: none !important; }`).join('\n') + '\n' + rules;
   };
 
   let css = buildCss();

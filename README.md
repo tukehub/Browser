@@ -24,6 +24,7 @@ plus a small built-in add-on with my CSS and JavaScript.
 | 10 | Google sign-in, with YouTube's own button or from Settings | Google's pages stay in the app |
 | 11 | Notification with a draggable progress bar, previous and next | `PlaybackService` + `content.js` → `report` |
 | 12 | Pauses when another app plays sound (resumes after calls and other short interruptions) | `AudioFocus` |
+| 13 | Solid AMOLED black top bar, so videos don't show through it while scrolling (setting) | `content.js` → `BLACK_TOP_CSS` |
 
 The tweaks live in a built-in add-on: `app/src/main/assets/tubelite/`
 (`manifest.json` + `content.js`). It talks to the app over a native port: the app

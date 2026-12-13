@@ -72,6 +72,8 @@ class SettingsActivity : Activity() {
         header("Layout and zoom")
         switch("Phone status bar", "Time, battery and signal at the top. Hidden in fullscreen video.",
             prefs.showStatusBar) { prefs.showStatusBar = it }
+        switch("Black top bar", "Solid AMOLED black behind the YouTube logo, so videos don't show through.",
+            prefs.blackTopBar) { prefs.blackTopBar = it }
         switch("Desktop YouTube", "Off gives you the mobile site instead.", prefs.desktopMode) {
             prefs.desktopMode = it
         }

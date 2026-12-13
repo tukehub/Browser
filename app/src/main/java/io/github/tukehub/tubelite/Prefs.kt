@@ -24,6 +24,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(TAP_CONTROLS, true)
         set(v) = put(TAP_CONTROLS, v)
 
+    var blackTopBar: Boolean
+        get() = sp.getBoolean(BLACK_TOP_BAR, true)
+        set(v) = put(BLACK_TOP_BAR, v)
+
     var showStatusBar: Boolean
         get() = sp.getBoolean(SHOW_STATUS_BAR, true)
         set(v) = put(SHOW_STATUS_BAR, v)
@@ -76,6 +80,7 @@ class Prefs(context: Context) {
         .put("backgroundPlay", backgroundPlay)
         .put("tapShowsControls", tapShowsControls)
         .put("swipeGestures", swipeGestures)
+        .put("blackTopBar", blackTopBar)
         .put("hideEndScreens", hideEndScreens)
         .put("hideInfoCards", hideInfoCards)
         .put("hideShorts", hideShorts)
@@ -101,6 +106,7 @@ class Prefs(context: Context) {
         private const val TAP_CONTROLS = "tap_controls"
         private const val SWIPE = "swipe"
         private const val SHOW_STATUS_BAR = "show_status_bar"
+        private const val BLACK_TOP_BAR = "black_top_bar"
         private const val PAUSE_FOR_OTHER_AUDIO = "pause_for_other_audio"
         private const val HIDE_END = "hide_end"
         private const val HIDE_CARDS = "hide_cards"
