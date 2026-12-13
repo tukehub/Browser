@@ -24,6 +24,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(TAP_CONTROLS, true)
         set(v) = put(TAP_CONTROLS, v)
 
+    var swipeGestures: Boolean
+        get() = sp.getBoolean(SWIPE, true)
+        set(v) = put(SWIPE, v)
+
     var hideEndScreens: Boolean
         get() = sp.getBoolean(HIDE_END, true)
         set(v) = put(HIDE_END, v)
@@ -63,6 +67,7 @@ class Prefs(context: Context) {
         .put("layoutWidth", if (desktopMode) layoutWidth else 0)
         .put("backgroundPlay", backgroundPlay)
         .put("tapShowsControls", tapShowsControls)
+        .put("swipeGestures", swipeGestures)
         .put("hideEndScreens", hideEndScreens)
         .put("hideInfoCards", hideInfoCards)
         .put("hideShorts", hideShorts)
@@ -86,6 +91,7 @@ class Prefs(context: Context) {
         private const val LAYOUT_WIDTH = "layout_width"
         private const val BG_PLAY = "bg_play"
         private const val TAP_CONTROLS = "tap_controls"
+        private const val SWIPE = "swipe"
         private const val HIDE_END = "hide_end"
         private const val HIDE_CARDS = "hide_cards"
         private const val HIDE_SHORTS = "hide_shorts"

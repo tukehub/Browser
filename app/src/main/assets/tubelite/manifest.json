@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Tube Lite tweaks",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Background play and visual tweaks for YouTube, built into Tube Lite.",
   "browser_specific_settings": {
     "gecko": { "id": "tweaks@tubelite.tukehub.github.io" }

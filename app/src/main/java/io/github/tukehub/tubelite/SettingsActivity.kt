@@ -104,6 +104,8 @@ class SettingsActivity : Activity() {
         switch("First tap shows controls", "Second tap plays or pauses.", prefs.tapShowsControls) {
             prefs.tapShowsControls = it
         }
+        switch("Swipe gestures on the video", "Down: miniplayer, or leave fullscreen. Up: fullscreen.",
+            prefs.swipeGestures) { prefs.swipeGestures = it }
 
         // --- Hide ---
         header("Hide")

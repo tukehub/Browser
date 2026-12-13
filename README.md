@@ -20,7 +20,8 @@ plus a small built-in add-on with my CSS and JavaScript.
 | 6 | Play/pause in the notification and on the lock screen | `PlaybackService` |
 | 7 | Hides end screens, info cards, Shorts shelves, pause overlay | `content.js` → `buildCss` |
 | 8 | First tap shows controls, second tap plays/pauses | `content.js` → `onTap` |
-| 9 | Google sign-in, with YouTube's own button or from Settings | Google's pages stay in the app |
+| 9 | Swipe on the video: down for miniplayer or to leave fullscreen, up for fullscreen | `content.js` → swipes |
+| 10 | Google sign-in, with YouTube's own button or from Settings | Google's pages stay in the app |
 
 The tweaks live in a built-in add-on: `app/src/main/assets/tubelite/`
 (`manifest.json` + `content.js`). It talks to the app over a native port: the app
@@ -34,7 +35,7 @@ Tap the round gear button (bottom right) or long-press the app icon and pick
 - Google account: sign in, or sign out and clear site data
 - Desktop or mobile YouTube
 - Page width (how zoomed out the desktop page is); pinch zoom also works
-- Background play, first-tap-shows-controls
+- Background play, first-tap-shows-controls, swipe gestures on the video
 - What to hide: end screens, info cards, Shorts, pause overlay, spare player buttons
 - Your own CSS: paste rules, or one selector per line to hide it
 - Diagnostics: engine version, whether the add-on installed and connected,
@@ -62,6 +63,11 @@ Changes apply when you go back to the video (the page reloads).
 5. Settings → Battery → Background usage limits → Never sleeping apps → add Tube Lite,
    so One UI doesn't stop background playback.
 6. Allow notifications when the app asks; the playback controls need them.
+
+## Updating the tweaks
+
+The add-on only reinstalls when its version changes, so bump `"version"` in
+`app/src/main/assets/tubelite/manifest.json` whenever `content.js` changes.
 
 ## Build locally (optional)
 
