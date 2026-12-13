@@ -1,5 +1,7 @@
 # Tube Lite
 
+**[⬇ Download the latest APK](https://github.com/tukehub/Browser/releases/latest/download/tube-lite.apk)**, rebuilt on every push to `main`.
+
 A personal Android app that opens desktop YouTube full screen, keeps playing in the
 background, and applies my own tweaks. It's a WebView wrapper: no downloads, no
 YouTube API, just the website with injected CSS and JavaScript.
@@ -42,8 +44,7 @@ Changes apply when you go back to the video (the page reloads).
 
 ## Install on the phone
 
-1. Open the latest run under **Actions → Build APK** and download the
-   `tube-lite-debug-apk` artifact (a zip containing `app-debug.apk`).
+1. Download the APK from the link at the top of this page.
 2. On the phone: Settings → Security and privacy → Auto Blocker → off
    (it blocks installs from outside Play and Galaxy Store).
 3. Open the APK from My Files and allow "Install unknown apps" for My Files.
