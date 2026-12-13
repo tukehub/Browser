@@ -21,6 +21,12 @@ android {
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
+    // Compress the engine's native libraries inside the APK: a much smaller download,
+    // Android unpacks them once at install.
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
