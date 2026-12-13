@@ -22,6 +22,7 @@ plus a small built-in add-on with my CSS and JavaScript.
 | 8 | First tap shows controls, second tap plays/pauses | `content.js` → `onTap` |
 | 9 | Swipe on the video: down for miniplayer (YouTube's own on desktop, a floating ArTube mini on mobile YouTube; tap or swipe it up to restore) or to leave fullscreen, up for fullscreen | `content.js` → swipes |
 | 10 | Google sign-in, with YouTube's own button or from Settings | Google's pages stay in the app |
+| 11 | Notification with a draggable progress bar, previous and next | `PlaybackService` + `content.js` → `report` |
 
 The tweaks live in a built-in add-on: `app/src/main/assets/tubelite/`
 (`manifest.json` + `content.js`). It talks to the app over a native port: the app
