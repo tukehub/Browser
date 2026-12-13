@@ -20,7 +20,7 @@ plus a small built-in add-on with my CSS and JavaScript.
 | 6 | Play/pause in the notification and on the lock screen | `PlaybackService` |
 | 7 | Hides end screens, info cards, Shorts shelves, pause overlay | `content.js` → `buildCss` |
 | 8 | First tap shows controls, second tap plays/pauses | `content.js` → `onTap` |
-| 9 | Swipe on the video: down for miniplayer or to leave fullscreen, up for fullscreen | `content.js` → swipes |
+| 9 | Swipe on the video: down for miniplayer (YouTube's own on desktop, a floating ArTube mini on mobile YouTube; tap or swipe it up to restore) or to leave fullscreen, up for fullscreen | `content.js` → swipes |
 | 10 | Google sign-in, with YouTube's own button or from Settings | Google's pages stay in the app |
 
 The tweaks live in a built-in add-on: `app/src/main/assets/tubelite/`
