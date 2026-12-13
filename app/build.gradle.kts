@@ -4,7 +4,12 @@ plugins {
 
 android {
     namespace = "io.github.tukehub.tubelite"
-    compileSdk = 37
+    // GeckoView 162 needs the Android 17 QPR2 APIs (37.2).
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "io.github.tukehub.tubelite"
