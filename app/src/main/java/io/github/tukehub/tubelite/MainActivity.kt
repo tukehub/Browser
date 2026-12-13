@@ -136,6 +136,7 @@ class MainActivity : Activity() {
         Player.playing = isPlaying
         if (!title.isNullOrBlank()) Player.title = title
         Diag.lastPlayState = if (isPlaying) "playing" else "paused"
+        AudioFocus.onPlayState(this, isPlaying, prefs.pauseForOtherAudio)
         if (prefs.backgroundPlay) startPlaybackService(isPlaying, Player.title)
     }
 

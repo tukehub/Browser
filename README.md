@@ -23,6 +23,7 @@ plus a small built-in add-on with my CSS and JavaScript.
 | 9 | Swipe on the video: down for miniplayer (YouTube's own on desktop, a floating ArTube mini on mobile YouTube; tap or swipe it up to restore) or to leave fullscreen, up for fullscreen | `content.js` → swipes |
 | 10 | Google sign-in, with YouTube's own button or from Settings | Google's pages stay in the app |
 | 11 | Notification with a draggable progress bar, previous and next | `PlaybackService` + `content.js` → `report` |
+| 12 | Pauses when another app plays sound (resumes after calls and other short interruptions) | `AudioFocus` |
 
 The tweaks live in a built-in add-on: `app/src/main/assets/tubelite/`
 (`manifest.json` + `content.js`). It talks to the app over a native port: the app

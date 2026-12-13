@@ -106,6 +106,9 @@ class SettingsActivity : Activity() {
         }
         switch("Swipe gestures on the video", "Down: miniplayer, or leave fullscreen. Up: fullscreen.",
             prefs.swipeGestures) { prefs.swipeGestures = it }
+        switch("Pause when another app plays sound",
+            "Instagram, music, calls. Short interruptions resume by themselves.",
+            prefs.pauseForOtherAudio) { prefs.pauseForOtherAudio = it }
 
         // --- Hide ---
         header("Hide")
@@ -188,6 +191,7 @@ class SettingsActivity : Activity() {
             appendLine("Last video state: ${Diag.lastPlayState}")
             appendLine("Touches on the video: ${Diag.videoTouches}")
             appendLine("Last swipe: ${Diag.lastSwipe}")
+            appendLine("Other apps' sound: ${AudioFocus.lastEvent}")
             appendLine("Playback service running: ${PlaybackService.running}")
             appendLine("Notifications allowed: ${nm.areNotificationsEnabled()}")
             append("Battery unrestricted: ${pm.isIgnoringBatteryOptimizations(packageName)}")
