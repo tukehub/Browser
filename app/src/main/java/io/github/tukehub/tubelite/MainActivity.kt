@@ -147,6 +147,8 @@ class MainActivity : Activity() {
             when (msg.optString("type")) {
                 "hello" -> Diag.scriptHost = msg.optString("host", "?")
                 "state" -> onPlayState(msg.optBoolean("playing"), msg.optString("title"))
+                "touch" -> Diag.videoTouches = msg.optInt("count", Diag.videoTouches)
+                "swipe" -> Diag.lastSwipe = "${msg.optString("dir")}: ${msg.optString("result")}"
             }
         }
 

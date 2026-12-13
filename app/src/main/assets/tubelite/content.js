@@ -154,6 +154,75 @@
   let ownClick = false;
   const press = (el) => { ownClick = true; try { el.click(); } finally { ownClick = false; } };
 
+  // Is YouTube's miniplayer showing?
+  const miniplayerActive = (startPath) => {
+    const app = document.querySelector('ytd-app');
+    if (app && app.hasAttribute('miniplayer-is-active')) return true;
+    const mini = document.querySelector('ytd-miniplayer');
+    if (mini && mini.hasAttribute('active')) return true;
+    // Opening the miniplayer sends the page back to where you came from.
+    return startPath === '/watch' && location.pathname !== '/watch' && !!mini;
+  };
+
+  // Tries YouTube's miniplayer button first, then its "i" keyboard shortcut,
+  // and shows on screen which one worked.
+  const pressKey = (key, keyCode) => {
+    const init = { key, code: 'Key' + key.toUpperCase(), keyCode, which: keyCode, bubbles: true, cancelable: true, composed: true };
+    const target = document.body || document;
+    ownClick = true;
+    try {
+      target.dispatchEvent(new KeyboardEvent('keydown', init));
+      target.dispatchEvent(new KeyboardEvent('keyup', init));
+    } finally { ownClick = false; }
+  };
+
+  const openMiniplayer = (player) => {
+    const startPath = location.pathname;
+    const tries = [];
+    const button = player.querySelector('.ytp-miniplayer-button');
+    if (button) { press(button); tries.push('button'); }
+    else { pressKey('i', 73); tries.push('i key'); }
+    const check = (step) => setTimeout(() => {
+      if (miniplayerActive(startPath)) {
+        feedback('↓ miniplayer');
+        send({ type: 'swipe', dir: 'down', result: 'miniplayer via ' + tries.join(', then ') });
+        return;
+      }
+      if (step === 0 && button) {
+        pressKey('i', 73);
+        tries.push('i key');
+        check(1);
+      } else {
+        feedback('↓ YouTube refused the miniplayer');
+        send({ type: 'swipe', dir: 'down', result: 'miniplayer did not open (tried ' + (tries.join(', ') || 'nothing') + ', button ' + (button ? 'found' : 'missing') + ')' });
+      }
+    }, 450);
+    check(0);
+  };
+
+  // A small label over the page for a moment, so you can see the swipe was caught.
+  let feedbackEl = null;
+  let feedbackTimer = 0;
+  const feedback = (text) => {
+    if (!document.body) return;
+    if (!feedbackEl) {
+      feedbackEl = document.createElement('div');
+      feedbackEl.id = 'artube-feedback';
+      feedbackEl.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:2147483647;' +
+        'background:rgba(0,0,0,.75);color:#fff;font:600 28px/1.3 sans-serif;padding:10px 22px;border-radius:24px;' +
+        'pointer-events:none;transition:opacity .25s;opacity:0';
+    }
+    if (!feedbackEl.isConnected) (document.fullscreenElement || document.body).appendChild(feedbackEl);
+    feedbackEl.textContent = text;
+    feedbackEl.style.opacity = '1';
+    clearTimeout(feedbackTimer);
+    feedbackTimer = setTimeout(() => { feedbackEl.style.opacity = '0'; }, 1100);
+  };
+
+  // Tells the app (Diagnostics) that touches on the video are arriving at all.
+  let touchesOnVideo = 0;
+  let touchReportAt = 0;
+
   window.addEventListener('touchstart', (e) => {
     swipe = null;
     if (!cfg.swipeGestures || e.touches.length !== 1) return;
@@ -161,6 +230,11 @@
     if (!player || inControls(e.target)) return;
     const t = e.touches[0];
     swipe = { x: t.clientX, y: t.clientY, at: e.timeStamp, player, vertical: false };
+    touchesOnVideo++;
+    if (e.timeStamp - touchReportAt > 1000) {
+      touchReportAt = e.timeStamp;
+      send({ type: 'touch', count: touchesOnVideo });
+    }
   }, { capture: true, passive: true });
 
   window.addEventListener('touchmove', (e) => {
@@ -170,19 +244,32 @@
     const dx = t.clientX - swipe.x;
     const dy = t.clientY - swipe.y;
     if (!swipe.vertical && Math.abs(dy) > 12 && Math.abs(dy) > 1.5 * Math.abs(dx)) swipe.vertical = true;
-    if (swipe.vertical && e.cancelable) e.preventDefault();
+    // Claim the gesture from the first move that leans vertical, so the page
+    // never starts scrolling and steals it.
+    if ((swipe.vertical || Math.abs(dy) >= Math.abs(dx)) && e.cancelable) e.preventDefault();
+    else if (!e.cancelable) swipe.uncancelable = true;
   }, { capture: true, passive: false });
 
-  window.addEventListener('touchcancel', () => { swipe = null; }, true);
+  window.addEventListener('touchcancel', () => {
+    if (swipe && swipe.vertical) {
+      feedback('swipe cancelled by the page');
+      send({ type: 'swipe', dir: '?', result: 'cancelled by the page (touchcancel)' + (swipe.uncancelable ? ', scroll took it' : '') });
+    }
+    swipe = null;
+  }, true);
 
   window.addEventListener('touchend', (e) => {
     const s = swipe;
     swipe = null;
-    if (!s || !s.vertical || e.timeStamp - s.at > SWIPE_MAX_MS) return;
+    if (!s || !s.vertical) return;
     const t = e.changedTouches[0];
     const dy = t.clientY - s.y;
     const dx = t.clientX - s.x;
-    if (Math.abs(dy) < SWIPE_MIN || Math.abs(dy) < 1.5 * Math.abs(dx)) return;
+    if (e.timeStamp - s.at > SWIPE_MAX_MS || Math.abs(dy) < SWIPE_MIN || Math.abs(dy) < 1.5 * Math.abs(dx)) {
+      feedback('swipe too short or slow');
+      send({ type: 'swipe', dir: dy > 0 ? 'down' : 'up', result: 'ignored: ' + Math.round(Math.abs(dy)) + 'px in ' + Math.round(e.timeStamp - s.at) + 'ms' });
+      return;
+    }
 
     // It was a swipe, not a tap: nothing else gets this touch, so it can't play/pause.
     swipedAt = e.timeStamp;
@@ -192,14 +279,16 @@
     if (dy > 0) {
       if (isFullscreen()) {
         document.exitFullscreen().catch(() => {});
+        feedback('↓ exit fullscreen');
+        send({ type: 'swipe', dir: 'down', result: 'exit fullscreen' });
       } else {
-        const mini = s.player.querySelector('.ytp-miniplayer-button');
-        if (mini) press(mini);
-        else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', code: 'KeyI', keyCode: 73, bubbles: true }));
+        openMiniplayer(s.player);
       }
     } else if (!isFullscreen()) {
       const full = s.player.querySelector('.ytp-fullscreen-button');
       if (full) press(full);
+      feedback(full ? '↑ fullscreen' : '↑ no fullscreen button');
+      send({ type: 'swipe', dir: 'up', result: full ? 'fullscreen button' : 'no fullscreen button' });
     }
   }, { capture: true, passive: false });
 

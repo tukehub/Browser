@@ -186,6 +186,8 @@ class SettingsActivity : Activity() {
             appendLine("Engine media session: ${Diag.engineMediaSession}")
             appendLine("Page: ${Diag.pageUrl.take(80)}")
             appendLine("Last video state: ${Diag.lastPlayState}")
+            appendLine("Touches on the video: ${Diag.videoTouches}")
+            appendLine("Last swipe: ${Diag.lastSwipe}")
             appendLine("Playback service running: ${PlaybackService.running}")
             appendLine("Notifications allowed: ${nm.areNotificationsEnabled()}")
             append("Battery unrestricted: ${pm.isIgnoringBatteryOptimizations(packageName)}")

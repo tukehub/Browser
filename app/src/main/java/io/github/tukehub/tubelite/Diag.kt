@@ -8,4 +8,6 @@ object Diag {
     @Volatile var port: String = "not connected"
     @Volatile var lastPlayState: String = "-"
     @Volatile var engineMediaSession: String = "inactive"
+    @Volatile var videoTouches: Int = 0
+    @Volatile var lastSwipe: String = "none yet"
 }
