@@ -146,7 +146,15 @@ class MainActivity : Activity() {
             val msg = message as? JSONObject ?: return
             when (msg.optString("type")) {
                 "hello" -> Diag.scriptHost = msg.optString("host", "?")
-                "state" -> onPlayState(msg.optBoolean("playing"), msg.optString("title"))
+                "state" -> {
+                    if (msg.has("positionMs")) {
+                        Player.positionMs = msg.optLong("positionMs", -1L)
+                        Player.durationMs = msg.optLong("durationMs", 0L)
+                        Player.rate = msg.optDouble("rate", 1.0).toFloat()
+                        Player.positionAt = android.os.SystemClock.elapsedRealtime()
+                    }
+                    onPlayState(msg.optBoolean("playing"), msg.optString("title"))
+                }
                 "touch" -> Diag.videoTouches = msg.optInt("count", Diag.videoTouches)
                 "swipe" -> Diag.lastSwipe = "${msg.optString("dir")}: ${msg.optString("result")}"
             }
@@ -335,6 +343,10 @@ class MainActivity : Activity() {
             .setAction(PlaybackService.ACTION_UPDATE)
             .putExtra(PlaybackService.EXTRA_PLAYING, isPlaying)
             .putExtra(PlaybackService.EXTRA_TITLE, title)
+            .putExtra(PlaybackService.EXTRA_POSITION, Player.positionMs)
+            .putExtra(PlaybackService.EXTRA_DURATION, Player.durationMs)
+            .putExtra(PlaybackService.EXTRA_RATE, Player.rate)
+            .putExtra(PlaybackService.EXTRA_POSITION_AT, Player.positionAt)
         try {
             if (isPlaying) {
                 ContextCompat.startForegroundService(this, intent)

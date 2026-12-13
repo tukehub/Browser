@@ -29,7 +29,7 @@
     port.onMessage.addListener((msg) => {
       if (!msg) return;
       if (msg.type === 'config') applyConfig(msg.cfg || {});
-      else if (msg.type === 'cmd') command(msg.cmd);
+      else if (msg.type === 'cmd') command(msg.cmd, msg.ms);
     });
     port.onDisconnect.addListener(() => { port = null; });
     send({ type: 'hello', host: location.host });
@@ -84,27 +84,59 @@
   const videoTitle = () =>
     (document.title || '').replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*YouTube\s*$/, '');
 
-  let lastState = null;
-  const report = () => {
+  // Sent to the app for the notification: play state, title, and where the
+  // video is, so the notification can show a progress bar you can drag.
+  let lastKey = '';
+  const report = (force) => {
     const v = mainVideo();
     const playing = !!(v && !v.paused && !v.ended);
-    if (playing === lastState) return;
-    lastState = playing;
-    send({ type: 'state', playing, title: videoTitle() });
+    const duration = v && isFinite(v.duration) ? v.duration : 0;
+    const rate = v ? v.playbackRate || 1 : 1;
+    const title = videoTitle();
+    const key = [playing, title, Math.round(duration), rate].join('|');
+    if (!force && key === lastKey) return;
+    lastKey = key;
+    send({
+      type: 'state', playing, title,
+      positionMs: v ? Math.round(v.currentTime * 1000) : -1,
+      durationMs: Math.round(duration * 1000),
+      rate,
+    });
   };
-  for (const type of ['play', 'playing', 'pause', 'ended']) {
+  for (const type of ['play', 'playing', 'pause', 'ended', 'durationchange', 'ratechange', 'loadedmetadata']) {
     document.addEventListener(type, () => setTimeout(report, 0), true);
   }
+  document.addEventListener('seeked', () => setTimeout(() => report(true), 0), true);
   setInterval(report, 1500);   // safety net if YouTube swallows the events
+  setInterval(() => { const v = mainVideo(); if (v && !v.paused) report(true); }, 20000); // keeps the bar honest
 
-  const command = (cmd) => {
+  const clickFirst = (selectors) => {
+    const el = document.querySelector(selectors);
+    if (!el) return false;
+    ownClick = true;
+    try { el.click(); } finally { ownClick = false; }
+    return true;
+  };
+
+  const command = (cmd, ms) => {
     const v = mainVideo();
     if (!v) return;
     try {
       if (cmd === 'play') v.play();
       else if (cmd === 'pause') v.pause();
       else if (cmd === 'toggle') (v.paused ? v.play() : v.pause());
+      else if (cmd === 'seek' && typeof ms === 'number') v.currentTime = Math.max(0, ms / 1000);
+      else if (cmd === 'forward') v.currentTime = Math.min(v.duration || Infinity, v.currentTime + 10);
+      else if (cmd === 'back') v.currentTime = Math.max(0, v.currentTime - 10);
+      else if (cmd === 'next') {
+        // Desktop has a Next button; mobile YouTube plays the next one when this one ends.
+        if (!clickFirst('.ytp-next-button')) { if (isFinite(v.duration)) v.currentTime = Math.max(0, v.duration - 0.25); }
+      } else if (cmd === 'prev') {
+        if (v.currentTime > 3) v.currentTime = 0;
+        else if (!clickFirst('.ytp-prev-button')) history.back();
+      }
     } catch (e) {}
+    setTimeout(() => report(true), 300);
   };
 
   // ---------------------------------------------------------------------------
@@ -203,12 +235,32 @@
   // player box floats in the corner while you scroll the page under it.
   // Tap it or swipe it up to bring it back.
   let miniEl = null;
+  // Mobile YouTube pins the filter chips (All, From ..., Related) right under
+  // the player. With the player floating, that pin sits mid-page, so while the
+  // mini is up the chips scroll away with the page instead.
+  let unstickTimer = 0;
+  const unstick = () => {
+    const seen = new Set();
+    for (const chip of document.querySelectorAll('[class*="chip"], [class*="Chip"], [class*="sticky"]')) {
+      let el = chip;
+      for (let i = 0; el && i < 5 && el !== document.body; i++, el = el.parentElement) {
+        if (seen.has(el)) break;
+        seen.add(el);
+        if (miniEl && (el.contains(miniEl) || miniEl.contains(el))) break;
+        if (el.closest('header, ytm-mobile-topbar-renderer, #header-bar, ytm-pivot-bar-renderer')) break;
+        const pos = getComputedStyle(el).position;
+        if (pos === 'sticky' || pos === 'fixed') el.classList.add('artube-unstick');
+      }
+    }
+  };
   const enterMini = (player) => {
     if (miniEl) return;
     player = player.closest('#player-container-id') || player.closest('ytm-player') || player;
     miniEl = player;
     player.classList.add('artube-mini');
     document.documentElement.classList.add('artube-mini-on');
+    unstick();
+    unstickTimer = setInterval(unstick, 1500);
     feedback('↓ mini');
     send({ type: 'swipe', dir: 'down', result: 'ArTube mini (mobile YouTube)' });
   };
@@ -216,6 +268,8 @@
     if (!miniEl) return;
     miniEl.classList.remove('artube-mini');
     document.documentElement.classList.remove('artube-mini-on');
+    clearInterval(unstickTimer);
+    for (const el of document.querySelectorAll('.artube-unstick')) el.classList.remove('artube-unstick');
     miniEl = null;
     send({ type: 'swipe', dir: 'up', result: 'mini closed (' + why + ')' });
   };
@@ -389,6 +443,7 @@
     '.artube-mini #movie_player, .artube-mini .html5-video-player, .artube-mini .html5-video-container,',
     '.artube-mini video { width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; }',
     '.artube-mini video { object-fit: contain !important; }',
+    '.artube-mini-on .artube-unstick { position: static !important; top: auto !important; transform: none !important; }',
     '.artube-mini #player-control-overlay, .artube-mini .player-controls-content, .artube-mini ytm-custom-control,',
     '.artube-mini .ytp-chrome-bottom, .artube-mini .ytp-chrome-top { display: none !important; }',
   ].join('\n') + '\n';

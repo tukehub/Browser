@@ -12,6 +12,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.IBinder
+import android.os.SystemClock
 
 /**
  * Tweak 5 and 6: keeps the app alive while a video plays in the background,
@@ -22,6 +23,10 @@ class PlaybackService : Service() {
     private lateinit var session: MediaSession
     private var playing = false
     private var title = ""
+    private var positionMs = -1L
+    private var durationMs = 0L
+    private var rate = 1f
+    private var positionAt = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -35,6 +40,17 @@ class PlaybackService : Service() {
                 override fun onPlay() = Player.command("play")
                 override fun onPause() = Player.command("pause")
                 override fun onStop() = stopPlayback()
+                override fun onSeekTo(pos: Long) {
+                    // Move the bar at once; the page confirms a moment later.
+                    positionMs = pos
+                    positionAt = SystemClock.elapsedRealtime()
+                    updateSession()
+                    Player.command("seek", pos)
+                }
+                override fun onSkipToNext() = Player.command("next")
+                override fun onSkipToPrevious() = Player.command("prev")
+                override fun onFastForward() = Player.command("forward")
+                override fun onRewind() = Player.command("back")
             })
             isActive = true
         }
@@ -51,6 +67,10 @@ class PlaybackService : Service() {
             ACTION_UPDATE -> {
                 playing = intent.getBooleanExtra(EXTRA_PLAYING, false)
                 title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+                positionMs = intent.getLongExtra(EXTRA_POSITION, -1L)
+                durationMs = intent.getLongExtra(EXTRA_DURATION, 0L)
+                rate = intent.getFloatExtra(EXTRA_RATE, 1f)
+                positionAt = intent.getLongExtra(EXTRA_POSITION_AT, 0L)
             }
         }
         updateSession()
@@ -65,21 +85,24 @@ class PlaybackService : Service() {
     }
 
     private fun updateSession() {
-        session.setMetadata(
-            MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, title.ifBlank { getString(R.string.app_name) })
-                .build()
-        )
+        val meta = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, title.ifBlank { getString(R.string.app_name) })
+        if (durationMs > 0) meta.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
+        session.setMetadata(meta.build())
         session.setPlaybackState(
             PlaybackState.Builder()
                 .setActions(
                     PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
-                        PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP
+                        PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
+                        PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SKIP_TO_NEXT or
+                        PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_FAST_FORWARD or
+                        PlaybackState.ACTION_REWIND
                 )
                 .setState(
                     if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-                    PlaybackState.PLAYBACK_POSITION_UNKNOWN,
-                    1f
+                    if (positionMs >= 0) positionMs else PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+                    if (playing) rate else 0f,
+                    if (positionAt > 0) positionAt else SystemClock.elapsedRealtime()
                 )
                 .build()
         )
@@ -138,6 +161,10 @@ class PlaybackService : Service() {
         const val ACTION_STOP = "tubelite.STOP"
         const val EXTRA_PLAYING = "playing"
         const val EXTRA_TITLE = "title"
+        const val EXTRA_POSITION = "position"
+        const val EXTRA_DURATION = "duration"
+        const val EXTRA_RATE = "rate"
+        const val EXTRA_POSITION_AT = "position_at"
         private const val CHANNEL_ID = "playback"
         private const val NOTIFICATION_ID = 1
 

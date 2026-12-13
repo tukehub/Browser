@@ -16,26 +16,37 @@ object Player {
 
     @Volatile var playing = false
     @Volatile var title = ""
+    /** Where the video was (ms) when last reported, -1 if unknown. */
+    @Volatile var positionMs = -1L
+    @Volatile var durationMs = 0L
+    @Volatile var rate = 1f
+    /** SystemClock.elapsedRealtime() when positionMs was reported. */
+    @Volatile var positionAt = 0L
 
     private val main = Handler(Looper.getMainLooper())
 
-    /** command is one of: play, pause, toggle */
-    fun command(command: String) {
+    /** command is one of: play, pause, toggle, seek (with ms), forward, back, next, prev */
+    fun command(command: String, ms: Long? = null) {
         main.post {
             val p = port
             if (p != null) {
                 try {
-                    p.postMessage(JSONObject().put("type", "cmd").put("cmd", command))
+                    val msg = JSONObject().put("type", "cmd").put("cmd", command)
+                    if (ms != null) msg.put("ms", ms)
+                    p.postMessage(msg)
                     return@post
                 } catch (e: Exception) {
                     port = null
                 }
             }
-            val ms = mediaSession ?: return@post
+            val engine = mediaSession ?: return@post
             when (command) {
-                "play" -> ms.play()
-                "pause" -> ms.pause()
-                "toggle" -> if (playing) ms.pause() else ms.play()
+                "play" -> engine.play()
+                "pause" -> engine.pause()
+                "toggle" -> if (playing) engine.pause() else engine.play()
+                "seek" -> if (ms != null) engine.seekTo(ms / 1000.0, false)
+                "next" -> engine.nextTrack()
+                "prev" -> engine.previousTrack()
             }
         }
     }
