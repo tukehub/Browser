@@ -17,12 +17,15 @@
     hidePauseOverlay: true,
     hidePlayerButtons: true,
     customCss: '',
+    captionScale: 1,
+    nativeMini: false,
   };
 
   // ---------------------------------------------------------------------------
   // Talking to the app.
   // ---------------------------------------------------------------------------
   let port = null;
+  let lastBrowseUrl = '';
   const send = (msg) => { try { port && port.postMessage(msg); } catch (e) {} };
   try {
     port = browser.runtime.connectNative('tubelite');
@@ -30,6 +33,8 @@
       if (!msg) return;
       if (msg.type === 'config') applyConfig(msg.cfg || {});
       else if (msg.type === 'cmd') command(msg.cmd, msg.ms);
+      else if (msg.type === 'report') report(true);
+      else if (msg.type === 'pip') setPip(!!msg.on);
     });
     port.onDisconnect.addListener(() => { port = null; });
     send({ type: 'hello', host: location.host });
@@ -274,8 +279,47 @@
     send({ type: 'swipe', dir: 'up', result: 'mini closed (' + why + ')' });
   };
 
+  // The app's own mini: the app moves this whole tab into a small floating
+  // window and opens a second tab for browsing, so the video keeps playing
+  // whatever you open next.
+  const requestNativeMini = () => {
+    feedback('↓ mini');
+    send({ type: 'mini', back: lastBrowseUrl });
+    send({ type: 'swipe', dir: 'down', result: 'ArTube floating mini (keeps playing while you browse)' });
+  };
+
+  // In the floating window the player fills the whole tab.
+  let pipOn = false;
+  let pipTimer = 0;
+  const markPipBox = () => {
+    const v = mainVideo();
+    const box = document.querySelector('#player-container-id') ||
+      (v && (v.closest('ytm-player') || v.closest('.player-container') || v.closest('#movie_player')));
+    if (!box || box.classList.contains('artube-pipbox')) return;
+    for (const el of document.querySelectorAll('.artube-pipbox')) el.classList.remove('artube-pipbox');
+    box.classList.add('artube-pipbox');
+  };
+  const setPip = (on) => {
+    if (on === pipOn) return;
+    pipOn = on;
+    clearInterval(pipTimer);
+    if (on) {
+      exitMini('floating window');
+      document.documentElement.classList.add('artube-pip');
+      markPipBox();
+      pipTimer = setInterval(markPipBox, 1000);
+    } else {
+      document.documentElement.classList.remove('artube-pip');
+      for (const el of document.querySelectorAll('.artube-pipbox')) el.classList.remove('artube-pipbox');
+    }
+    report(true);
+  };
+
   const openMiniplayer = (player) => {
-    if (isMobileSite() && !findButton(player, MINI_SELECTORS, MINI_LABEL)) { enterMini(player); return; }
+    if (isMobileSite() && !findButton(player, MINI_SELECTORS, MINI_LABEL)) {
+      if (cfg.nativeMini && port) requestNativeMini(); else enterMini(player);
+      return;
+    }
     const startPath = location.pathname;
     const tries = [];
     const button = findButton(player, MINI_SELECTORS, MINI_LABEL);
@@ -448,6 +492,19 @@
     '.artube-mini .ytp-chrome-bottom, .artube-mini .ytp-chrome-top { display: none !important; }',
   ].join('\n') + '\n';
 
+  const PIP_CSS = [
+    'html.artube-pip, html.artube-pip body { overflow: hidden !important; background: #000 !important; }',
+    '.artube-pipbox { position: fixed !important; top: 0 !important; left: 0 !important; right: auto !important; bottom: auto !important;',
+    '  width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important;',
+    '  min-height: 0 !important; margin: 0 !important; padding: 0 !important; transform: none !important;',
+    '  z-index: 2147483600 !important; background: #000 !important; }',
+    '.artube-pipbox #movie_player, .artube-pipbox .html5-video-player, .artube-pipbox .html5-video-container,',
+    '.artube-pipbox video { width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; }',
+    '.artube-pipbox video { object-fit: contain !important; }',
+    '.artube-pipbox #player-control-overlay, .artube-pipbox .player-controls-content, .artube-pipbox ytm-custom-control,',
+    '.artube-pipbox .ytp-chrome-bottom, .artube-pipbox .ytp-chrome-top, html.artube-pip #artube-feedback { display: none !important; }',
+  ].join('\n') + '\n';
+
   // Solid black (AMOLED) top bar, so videos don't show through it while you
   // scroll. Covers mobile YouTube's header and desktop YouTube's masthead.
   const BLACK_TOP_CSS = [
@@ -493,7 +550,12 @@
     // A block of multi-line rules pasted at once also works.
     if (custom.includes('{') && !rules.includes('}')) rules = custom;
 
-    return (cfg.blackTopBar !== false ? BLACK_TOP_CSS : '') + touch + hide.map((s) => `${s} { display: none !important; }`).join('\n') + '\n' + rules;
+    // Subtitles: scaled from YouTube's own size, anchored at the bottom.
+    const capScale = Number(cfg.captionScale) || 1;
+    const captions = capScale !== 1
+      ? `.caption-window { scale: ${capScale} !important; transform-origin: 50% 100% !important; }\n` : '';
+
+    return (cfg.blackTopBar !== false ? BLACK_TOP_CSS : '') + PIP_CSS + captions + touch + hide.map((s) => `${s} { display: none !important; }`).join('\n') + '\n' + rules;
   };
 
   let css = buildCss();
@@ -521,6 +583,20 @@
     css = buildCss();
     refresh();
   }
+
+  // Where you are, for the app: it closes the floating mini once you open
+  // another video, and reopens the page you came from when the mini starts.
+  let lastHref = '';
+  const trackLocation = () => {
+    if (location.href === lastHref) return;
+    lastHref = location.href;
+    const p = location.pathname;
+    if (!p.startsWith('/watch') && !p.startsWith('/shorts')) lastBrowseUrl = location.href;
+    send({ type: 'loc', path: p, mobile: isMobileSite(), back: lastBrowseUrl });
+  };
+  setInterval(trackLocation, 700);
+  document.addEventListener('yt-navigate-finish', trackLocation);
+  trackLocation();
 
   refresh();
   document.addEventListener('DOMContentLoaded', refresh);

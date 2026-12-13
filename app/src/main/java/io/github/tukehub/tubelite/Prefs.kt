@@ -36,6 +36,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(PAUSE_FOR_OTHER_AUDIO, true)
         set(v) = put(PAUSE_FOR_OTHER_AUDIO, v)
 
+    /** Page text size in percent; 0 follows the phone's own font size. */
+    var textSize: Int
+        get() = sp.getInt(TEXT_SIZE, 0)
+        set(v) = put(TEXT_SIZE, v)
+
+    /** Subtitle size in percent of YouTube's own size. */
+    var captionSize: Int
+        get() = sp.getInt(CAPTION_SIZE, 100)
+        set(v) = put(CAPTION_SIZE, v)
+
     var swipeGestures: Boolean
         get() = sp.getBoolean(SWIPE, true)
         set(v) = put(SWIPE, v)
@@ -81,6 +91,8 @@ class Prefs(context: Context) {
         .put("tapShowsControls", tapShowsControls)
         .put("swipeGestures", swipeGestures)
         .put("blackTopBar", blackTopBar)
+        .put("captionScale", captionSize / 100.0)
+        .put("nativeMini", true)
         .put("hideEndScreens", hideEndScreens)
         .put("hideInfoCards", hideInfoCards)
         .put("hideShorts", hideShorts)
@@ -105,6 +117,8 @@ class Prefs(context: Context) {
         private const val BG_PLAY = "bg_play"
         private const val TAP_CONTROLS = "tap_controls"
         private const val SWIPE = "swipe"
+        private const val TEXT_SIZE = "text_size"
+        private const val CAPTION_SIZE = "caption_size"
         private const val SHOW_STATUS_BAR = "show_status_bar"
         private const val BLACK_TOP_BAR = "black_top_bar"
         private const val PAUSE_FOR_OTHER_AUDIO = "pause_for_other_audio"

@@ -77,6 +77,12 @@ class SettingsActivity : Activity() {
         switch("Desktop YouTube", "Off gives you the mobile site instead.", prefs.desktopMode) {
             prefs.desktopMode = it
         }
+        note("Text size on YouTube's pages. Phone = your phone's own font size.")
+        choices(listOf("Phone" to 0, "70%" to 70, "80%" to 80, "90%" to 90, "100%" to 100, "110%" to 110),
+            prefs.textSize) { prefs.textSize = it }
+        note("Subtitle size, compared with YouTube's own.")
+        choices(listOf("75%" to 75, "100%" to 100, "125%" to 125, "150%" to 150, "200%" to 200),
+            prefs.captionSize) { prefs.captionSize = it }
         note("Page width: the desktop page is laid out this wide, then scaled to fit your screen. " +
             "Bigger number = smaller everything. Brave at 90% was roughly 1100. Pinch zoom also works.")
         val widths = listOf(980, 1100, 1280, 1440, 1600)
@@ -237,6 +243,20 @@ class SettingsActivity : Activity() {
             isAllCaps = false
             setOnClickListener { onClick() }
         })
+    }
+
+    /** A row of radio buttons; picks are saved at once. */
+    private fun choices(options: List<Pair<String, Int>>, current: Int, onPick: (Int) -> Unit) {
+        val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        options.forEach { (label, value) ->
+            group.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                text = label
+                isChecked = current == value
+                setOnClickListener { onPick(value) }
+            })
+        }
+        list.addView(HorizontalWrap(group))
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

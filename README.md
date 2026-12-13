@@ -20,11 +20,13 @@ plus a small built-in add-on with my CSS and JavaScript.
 | 6 | Play/pause in the notification and on the lock screen | `PlaybackService` |
 | 7 | Hides end screens, info cards, Shorts shelves, pause overlay | `content.js` → `buildCss` |
 | 8 | First tap shows controls, second tap plays/pauses | `content.js` → `onTap` |
-| 9 | Swipe on the video: down for miniplayer (YouTube's own on desktop, a floating ArTube mini on mobile YouTube; tap or swipe it up to restore) or to leave fullscreen, up for fullscreen | `content.js` → swipes |
+| 9 | Swipe on the video: down for miniplayer or to leave fullscreen, up for fullscreen. Desktop YouTube uses its own miniplayer. On mobile YouTube the video moves to a floating ArTube window that keeps playing while you browse in a second tab (drag it, tap to restore, ✕ to close; Back on a playing video does the same) | `content.js` → swipes + `MainActivity` mini |
 | 10 | Google sign-in, with YouTube's own button or from Settings | Google's pages stay in the app |
 | 11 | Notification with a draggable progress bar, previous and next | `PlaybackService` + `content.js` → `report` |
 | 12 | Pauses when another app plays sound (resumes after calls and other short interruptions) | `AudioFocus` |
 | 13 | Solid AMOLED black top bar, so videos don't show through it while scrolling (setting) | `content.js` → `BLACK_TOP_CSS` |
+| 14 | Page text size (phone default or 70 to 110%) | `Gecko.applyTextSize` |
+| 15 | Subtitle size (75 to 200% of YouTube's own) | `content.js` → `buildCss` |
 
 The tweaks live in a built-in add-on: `app/src/main/assets/tubelite/`
 (`manifest.json` + `content.js`). It talks to the app over a native port: the app

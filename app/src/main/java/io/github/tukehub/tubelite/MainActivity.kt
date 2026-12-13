@@ -11,6 +11,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -40,6 +42,16 @@ class MainActivity : Activity() {
     private var canGoBack = false
     private var appliedVersion = -1
 
+    // ArTube's floating mini on mobile YouTube: the playing tab moves into this
+    // small window, and a second tab opens for browsing underneath it.
+    private var miniBox: FrameLayout? = null
+    private var miniView: GeckoView? = null
+    private var miniCanGoBack = false
+    /** Where the tab on screen is, from the tweaks script. */
+    private var mainPath = ""
+    private var mainMobile = false
+    private var mainBack = ""
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
@@ -55,10 +67,15 @@ class MainActivity : Activity() {
         hideSystemBars()
         updateGear()
 
+        Gecko.applyTextSize(this, prefs.textSize)
         val existing = Gecko.session
-        session = existing ?: Gecko.newSession(this, prefs.desktopMode)
+        session = existing ?: Gecko.newSession(this, prefs.desktopMode).also { Gecko.session = it }
         attachDelegates(session)
         geckoView.setSession(session)
+        Gecko.miniSession?.let {
+            attachDelegates(it)
+            showMiniView(it)
+        }
 
         val firstUrl = if (intent?.action == ACTION_SIGN_IN) SIGN_IN_URL else START_URL
         installTweaks(if (existing == null) firstUrl else null)
@@ -124,8 +141,11 @@ class MainActivity : Activity() {
             appliedVersion = prefs.version
             updateGear()
             hideSystemBars()
+            Gecko.applyTextSize(this, prefs.textSize)
             session.settings.userAgentMode = Gecko.userAgentMode(prefs.desktopMode)
             session.reload()
+            // The mini keeps playing; it only takes the new settings.
+            Gecko.miniSession?.let { Gecko.ports[it]?.let { p -> postConfig(p) } }
         }
     }
 
@@ -148,9 +168,20 @@ class MainActivity : Activity() {
     private val portDelegate = object : WebExtension.PortDelegate {
         override fun onPortMessage(message: Any, port: WebExtension.Port) {
             val msg = message as? JSONObject ?: return
+            val from = port.sender.session
+            val onScreen = from == null || from === session
             when (msg.optString("type")) {
-                "hello" -> Diag.scriptHost = msg.optString("host", "?")
+                "hello" -> if (onScreen) Diag.scriptHost = msg.optString("host", "?")
+                "loc" -> if (onScreen) {
+                    mainPath = msg.optString("path")
+                    mainMobile = msg.optBoolean("mobile")
+                    mainBack = msg.optString("back")
+                    // Opening another video while the mini plays: the new one takes over.
+                    if (Gecko.miniSession != null && isPlayPath(mainPath)) closeMini()
+                }
+                "mini" -> if (onScreen && Gecko.miniSession == null) enterMini(msg.optString("back"))
                 "state" -> {
+                    if (!isPlayerSession(from)) return
                     if (msg.has("positionMs")) {
                         Player.positionMs = msg.optLong("positionMs", -1L)
                         Player.durationMs = msg.optLong("durationMs", 0L)
@@ -165,6 +196,7 @@ class MainActivity : Activity() {
         }
 
         override fun onDisconnect(port: WebExtension.Port) {
+            Gecko.ports.entries.removeAll { it.value === port }
             if (Player.port === port) {
                 Player.port = null
                 Diag.port = "disconnected"
@@ -174,10 +206,15 @@ class MainActivity : Activity() {
 
     private val messageDelegate = object : WebExtension.MessageDelegate {
         override fun onConnect(port: WebExtension.Port) {
-            Player.port = port
-            Diag.port = "connected"
+            val from = port.sender.session
+            if (from != null) Gecko.ports[from] = port
+            if (isPlayerSession(from)) {
+                Player.port = port
+                Diag.port = "connected"
+            }
             port.setDelegate(portDelegate)
-            port.postMessage(JSONObject().put("type", "config").put("cfg", JSONObject(prefs.toJson())))
+            postConfig(port)
+            if (from != null && from === Gecko.miniSession) port.postMessage(JSONObject().put("type", "pip").put("on", true))
         }
     }
 
@@ -207,18 +244,20 @@ class MainActivity : Activity() {
         }
 
         override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
-            this@MainActivity.canGoBack = canGoBack
+            if (session === Gecko.miniSession) miniCanGoBack = canGoBack
+            else if (session === this@MainActivity.session) this@MainActivity.canGoBack = canGoBack
         }
     }
 
     private val progressDelegate = object : GeckoSession.ProgressDelegate {
         override fun onPageStart(session: GeckoSession, url: String) {
-            Diag.pageUrl = url
+            if (session === this@MainActivity.session) Diag.pageUrl = url
         }
     }
 
     private val contentDelegate = object : GeckoSession.ContentDelegate {
         override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
+            if (session !== this@MainActivity.session) return
             fullscreen = fullScreen
             requestedOrientation = if (fullScreen) {
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -252,6 +291,7 @@ class MainActivity : Activity() {
 
     private val mediaDelegate = object : MediaSession.Delegate {
         override fun onActivated(session: GeckoSession, mediaSession: MediaSession) {
+            if (!isPlayerSession(session)) return
             Player.mediaSession = mediaSession
             Diag.engineMediaSession = "active"
         }
@@ -262,16 +302,17 @@ class MainActivity : Activity() {
         }
 
         override fun onMetadata(session: GeckoSession, mediaSession: MediaSession, meta: MediaSession.Metadata) {
+            if (!isPlayerSession(session)) return
             meta.title?.let { if (it.isNotBlank()) Player.title = it }
         }
 
         // Backup for when the tweaks script isn't connected.
         override fun onPlay(session: GeckoSession, mediaSession: MediaSession) {
-            if (Player.port == null) onPlayState(true, null)
+            if (isPlayerSession(session) && Player.port == null) onPlayState(true, null)
         }
 
         override fun onPause(session: GeckoSession, mediaSession: MediaSession) {
-            if (Player.port == null) onPlayState(false, null)
+            if (isPlayerSession(session) && Player.port == null) onPlayState(false, null)
         }
     }
 
@@ -339,6 +380,8 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         when {
             fullscreen -> session.exitFullScreen()
+            // Like the YouTube app: Back from a playing video on mobile YouTube shrinks it to the mini.
+            Gecko.miniSession == null && mainMobile && Player.playing && isPlayPath(mainPath) -> enterMini(mainBack)
             canGoBack -> session.goBack()
             else -> moveTaskToBack(true) // keep playing instead of closing
         }
@@ -354,12 +397,16 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         geckoView.releaseSession()
+        miniView?.releaseSession()
         if (isFinishing) {
             stopService(Intent(this, PlaybackService::class.java))
             Player.port = null
             Player.mediaSession = null
             session.close()
+            Gecko.miniSession?.close()
             Gecko.session = null
+            Gecko.miniSession = null
+            Gecko.ports.clear()
         }
         super.onDestroy()
     }
@@ -385,6 +432,155 @@ class MainActivity : Activity() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun postConfig(port: WebExtension.Port) {
+        port.postMessage(JSONObject().put("type", "config").put("cfg", JSONObject(prefs.toJson())))
+    }
+
+    private fun isPlayPath(path: String) = path.startsWith("/watch") || path.startsWith("/shorts")
+
+    /** The tab whose video the notification follows: the mini while it's up, otherwise the one on screen. */
+    private fun isPlayerSession(s: GeckoSession?): Boolean {
+        val mini = Gecko.miniSession
+        return if (mini != null) s === mini else s == null || s === session
+    }
+
+    // --- Floating mini ----------------------------------------------------------
+
+    /** Moves the playing tab into the floating window and opens a browsing tab on [backUrl]. */
+    private fun enterMini(backUrl: String) {
+        if (Gecko.miniSession != null || fullscreen) return
+        val playing = session
+        val browse = Gecko.newSession(this, prefs.desktopMode)
+        attachDelegates(browse)
+        Gecko.miniSession = playing
+        miniCanGoBack = canGoBack
+        canGoBack = false
+        Gecko.session = browse
+        session = browse
+        geckoView.releaseSession()
+        geckoView.setSession(browse)
+        browse.loadUri(backUrl.ifBlank { START_URL })
+        showMiniView(playing)
+        Gecko.ports[playing]?.let {
+            Player.port = it
+            it.postMessage(JSONObject().put("type", "pip").put("on", true))
+        }
+    }
+
+    /** Tap on the mini: its tab fills the screen again and the browsing tab closes. */
+    private fun expandMini() {
+        val mini = Gecko.miniSession ?: return
+        val browse = session
+        removeMiniView()
+        Gecko.miniSession = null
+        geckoView.releaseSession()
+        Gecko.ports.remove(browse)
+        browse.close()
+        Gecko.session = mini
+        session = mini
+        canGoBack = miniCanGoBack
+        geckoView.setSession(mini)
+        Gecko.ports[mini]?.let {
+            Player.port = it
+            it.postMessage(JSONObject().put("type", "pip").put("on", false))
+        }
+    }
+
+    /** The mini's close button, or another video opened: the mini's tab closes. */
+    private fun closeMini() {
+        val mini = Gecko.miniSession ?: return
+        removeMiniView()
+        Gecko.miniSession = null
+        Gecko.ports.remove(mini)
+        mini.close()
+        Player.mediaSession = null
+        Player.port = Gecko.ports[session]
+        onPlayState(false, null)
+        // The tab on screen says again what it's playing, if anything.
+        Player.port?.postMessage(JSONObject().put("type", "report"))
+    }
+
+    private fun removeMiniView() {
+        miniView?.releaseSession()
+        miniBox?.let { root.removeView(it) }
+        miniBox = null
+        miniView = null
+    }
+
+    private fun showMiniView(s: GeckoSession) {
+        removeMiniView()
+        val w = (resources.displayMetrics.widthPixels * 0.46f).toInt()
+        val h = w * 9 / 16
+        val view = GeckoView(this).apply { setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW) }
+        val box = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(w, h, Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, dp(10), dp(128))
+            }
+            background = GradientDrawable().apply {
+                setColor(Color.BLACK)
+                cornerRadius = dp(10).toFloat()
+            }
+            clipToOutline = true
+            elevation = dp(8).toFloat()
+        }
+        box.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
+        // Catches every touch, so the page under it never gets a stray tap.
+        val catcher = View(this)
+        box.addView(catcher, FrameLayout.LayoutParams(MATCH, MATCH))
+        val close = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(150, 0, 0, 0))
+            }
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            contentDescription = "Close mini player"
+            setOnClickListener { closeMini() }
+        }
+        box.addView(close, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply {
+            setMargins(0, dp(4), dp(4), 0)
+        })
+        catcher.setOnTouchListener(miniTouch(box))
+        root.addView(box)
+        view.setSession(s)
+        miniBox = box
+        miniView = view
+    }
+
+    /** Drag to move the mini, tap to bring it back full size. */
+    private fun miniTouch(box: View): View.OnTouchListener {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var startX = 0f
+        var startY = 0f
+        var moved = false
+        return View.OnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY
+                    startX = box.translationX; startY = box.translationY
+                    moved = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX
+                    val dy = e.rawY - downY
+                    if (!moved && (Math.abs(dx) > slop || Math.abs(dy) > slop)) moved = true
+                    if (moved) {
+                        // Stay on screen: the box sits at the bottom right, 10 dp in and 128 dp up.
+                        val minX = -(root.width - box.width - dp(20)).toFloat()
+                        val minY = -(root.height - root.paddingTop - box.height - dp(138)).toFloat()
+                        box.translationX = (startX + dx).coerceIn(minX.coerceAtMost(0f), 0f)
+                        box.translationY = (startY + dy).coerceIn(minY.coerceAtMost(0f), dp(118).toFloat())
+                    }
+                }
+                MotionEvent.ACTION_UP -> if (!moved) expandMini()
+            }
+            true
+        }
+    }
 
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT

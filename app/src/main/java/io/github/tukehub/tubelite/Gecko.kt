@@ -16,10 +16,26 @@ object Gecko {
     const val EXTENSION_ID = "tweaks@tubelite.tukehub.github.io"
     const val NATIVE_APP = "tubelite"
 
+    /** The tab on screen. */
     var session: GeckoSession? = null
+    /** On mobile YouTube: the tab still playing in ArTube's floating mini while you browse. */
+    var miniSession: GeckoSession? = null
     var extension: WebExtension? = null
+    /** Each tab's connection to its tweaks script. */
+    val ports = HashMap<GeckoSession, WebExtension.Port>()
 
     fun runtime(context: Context): GeckoRuntime = GeckoRuntime.getDefault(context.applicationContext)
+
+    /** percent 0 follows the phone's font size; otherwise a fixed size for page text. */
+    fun applyTextSize(context: Context, percent: Int) {
+        val settings = runtime(context).settings
+        if (percent <= 0) {
+            settings.setAutomaticFontSizeAdjustment(true)
+        } else {
+            settings.setAutomaticFontSizeAdjustment(false)
+            settings.setFontSizeFactor(percent / 100f)
+        }
+    }
 
     fun newSession(context: Context, desktop: Boolean): GeckoSession {
         val settings = GeckoSessionSettings.Builder()
@@ -31,7 +47,6 @@ object Gecko {
             .build()
         return GeckoSession(settings).also {
             it.open(runtime(context))
-            session = it
         }
     }
 
