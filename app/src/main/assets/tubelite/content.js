@@ -309,6 +309,18 @@
     for (const el of document.querySelectorAll('.artube-pipbox')) el.classList.remove('artube-pipbox');
     box.classList.add('artube-pipbox');
   };
+  // For Diagnostics: what the mini's page and video look like from inside.
+  const pipInfo = () => {
+    const v = mainVideo();
+    send({
+      type: 'pipinfo',
+      page: innerWidth + 'x' + innerHeight,
+      video: v ? v.clientWidth + 'x' + v.clientHeight : 'none',
+      paused: v ? v.paused : null,
+      ready: v ? v.readyState : -1,
+      error: v && v.error ? v.error.code : 0,
+    });
+  };
   const setPip = (on) => {
     if (on === pipOn) return;
     pipOn = on;
@@ -316,9 +328,11 @@
     if (on) {
       exitMini('floating window');
       document.documentElement.classList.add('artube-pip');
+      pipViewport(true);
       markPipBox();
-      pipTimer = setInterval(markPipBox, 1000);
+      pipTimer = setInterval(() => { markPipBox(); pipViewport(true); pipInfo(); }, 1000);
     } else {
+      pipViewport(false);
       document.documentElement.classList.remove('artube-pip');
       for (const el of document.querySelectorAll('.artube-pipbox')) el.classList.remove('artube-pipbox');
     }
@@ -473,7 +487,29 @@
   // Page width and zoom: lay the desktop page out at cfg.layoutWidth CSS pixels
   // and let the engine scale it to the screen, with pinch zoom allowed.
   // ---------------------------------------------------------------------------
+  // In the floating mini the page is laid out 480 px wide and shrunk to fit,
+  // because YouTube's player won't play when it thinks it's tiny.
+  const PIP_VIEWPORT = 'width=480, minimum-scale=0.1, maximum-scale=5, user-scalable=no';
+  let savedViewport = null;
+  const pipViewport = (on) => {
+    let meta = document.querySelector('meta[name="viewport"]');
+    if (on) {
+      if (!meta) {
+        if (!document.head) return;
+        meta = document.createElement('meta');
+        meta.name = 'viewport';
+        document.head.prepend(meta);
+      }
+      if (savedViewport === null) savedViewport = meta.content || 'width=device-width, initial-scale=1';
+      if (meta.content !== PIP_VIEWPORT) meta.content = PIP_VIEWPORT;
+    } else if (savedViewport !== null) {
+      if (meta) meta.content = savedViewport;
+      savedViewport = null;
+    }
+  };
+
   const applyViewport = () => {
+    if (pipOn) { pipViewport(true); return; }
     if (!cfg.layoutWidth) return;
     const content = `width=${cfg.layoutWidth}, minimum-scale=0.1, maximum-scale=5, user-scalable=yes`;
     let meta = document.querySelector('meta[name="viewport"]');

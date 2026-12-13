@@ -184,6 +184,15 @@ class MainActivity : Activity() {
                     if (Gecko.miniSession != null && isPlayPath(mainPath)) closeMini()
                 }
                 "mini" -> if (onScreen && Gecko.miniSession == null) enterMini(msg.optString("back"))
+                "pipinfo" -> if (from != null && from === Gecko.miniSession) {
+                    val state = when {
+                        msg.isNull("paused") -> "no video"
+                        msg.optBoolean("paused") -> "paused"
+                        else -> "playing"
+                    }
+                    Diag.mini = "floating, $state, page ${msg.optString("page")}, video ${msg.optString("video")}, " +
+                        "ready ${msg.optInt("ready")}, error ${msg.optInt("error")}"
+                }
                 "state" -> {
                     if (!isPlayerSession(from)) return
                     if (msg.has("positionMs")) {
@@ -477,6 +486,12 @@ class MainActivity : Activity() {
         shrinkToMini(playingView)
         browse.loadUri(backUrl.ifBlank { START_URL })
         Diag.mini = "floating (was ${if (Player.playing) "playing" else "paused"})"
+        // If shrinking paused it, start it again.
+        if (Player.playing) for (delay in listOf(1200L, 3000L)) {
+            root.postDelayed({
+                if (Gecko.miniSession === playing && !Player.playing) Player.command("play")
+            }, delay)
+        }
         Gecko.ports[playing]?.let {
             Player.port = it
             it.postMessage(JSONObject().put("type", "pip").put("on", true))
