@@ -21,8 +21,7 @@ import android.widget.Switch
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
+import org.mozilla.geckoview.StorageController
 
 class SettingsActivity : Activity() {
 
@@ -58,6 +57,16 @@ class SettingsActivity : Activity() {
             textSize = 24f
             setTypeface(typeface, Typeface.BOLD)
         })
+
+        // --- Account ---
+        header("Google account")
+        note("Opens Google's own sign-in page inside the app. You can also use YouTube's Sign in button.")
+        button("Sign in to YouTube") { openMain(MainActivity.ACTION_SIGN_IN) }
+        button("Sign out and clear site data") {
+            Gecko.runtime(this).storageController
+                .clearData(StorageController.ClearFlags.ALL)
+                .accept({ openMain(MainActivity.ACTION_HOME) }, { openMain(MainActivity.ACTION_HOME) })
+        }
 
         // --- Layout and zoom ---
         header("Layout and zoom")
@@ -154,16 +163,25 @@ class SettingsActivity : Activity() {
         if (w != null && w in 360..3000 && w != prefs.layoutWidth) prefs.layoutWidth = w
     }
 
+    private fun openMain(action: String) {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .setAction(action)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        )
+        finish()
+    }
+
     private fun diagnostics(): String {
-        val webView = WebViewCompat.getCurrentWebViewPackage(this)
         val nm = getSystemService(NotificationManager::class.java)
         val pm = getSystemService(PowerManager::class.java)
         return buildString {
             appendLine("App: ${packageManager.getPackageInfo(packageName, 0).versionName}")
-            appendLine("WebView: ${webView?.packageName} ${webView?.versionName}")
-            appendLine("Early script support: ${WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)}")
-            appendLine("Script mode: ${Diag.scriptMode}")
-            appendLine("Script last ran on: ${Diag.scriptHost}")
+            appendLine("Engine: GeckoView ${org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION}")
+            appendLine("Tweaks add-on: ${Diag.extension}")
+            appendLine("Tweaks script last ran on: ${Diag.scriptHost}")
+            appendLine("Script link to app: ${Diag.port}")
+            appendLine("Engine media session: ${Diag.engineMediaSession}")
             appendLine("Page: ${Diag.pageUrl.take(80)}")
             appendLine("Last video state: ${Diag.lastPlayState}")
             appendLine("Playback service running: ${PlaybackService.running}")

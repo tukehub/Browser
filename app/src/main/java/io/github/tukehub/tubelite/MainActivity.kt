@@ -1,125 +1,65 @@
 package io.github.tukehub.tubelite
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.webkit.ScriptHandler
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.MediaSession
+import org.mozilla.geckoview.WebExtension
 
 class MainActivity : Activity() {
 
     private lateinit var prefs: Prefs
     private lateinit var root: FrameLayout
-    private lateinit var web: WebView
+    private lateinit var geckoView: GeckoView
     private lateinit var gear: ImageButton
-    private var fullscreenView: View? = null
-    private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
+    private lateinit var session: GeckoSession
 
-    private var scriptHandler: ScriptHandler? = null
-    private var fullScript: String = ""
+    private var fullscreen = false
+    private var canGoBack = false
     private var appliedVersion = -1
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        appliedVersion = prefs.version
 
-        root = FrameLayout(this)
-        web = WebView(this)
-        root.addView(web, FrameLayout.LayoutParams(MATCH, MATCH))
+        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        geckoView = GeckoView(this)
+        root.addView(geckoView, FrameLayout.LayoutParams(MATCH, MATCH))
         gear = makeSettingsButton()
         root.addView(gear)
         setContentView(root)
         hideSystemBars()
+        updateGear()
 
-        web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            mediaPlaybackRequiresUserGesture = false
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            // Pinch zoom always available
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-        }
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        val existing = Gecko.session
+        session = existing ?: Gecko.newSession(this, prefs.desktopMode)
+        attachDelegates(session)
+        geckoView.setSession(session)
 
-        web.addJavascriptInterface(Bridge(), "TubeLiteNative")
-        Player.attach(web)
-
-        web.webViewClient = object : WebViewClient() {
-            // Stay on YouTube; anything else opens in your normal browser.
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val host = request.url.host ?: return false
-                if (isYouTube(host)) return false
-                return try {
-                    startActivity(Intent(Intent.ACTION_VIEW, request.url)); true
-                } catch (e: Exception) {
-                    false
-                }
-            }
-
-            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-                Diag.pageUrl = url ?: "-"
-            }
-
-            override fun onPageFinished(view: WebView, url: String?) {
-                Diag.pageUrl = url ?: "-"
-                // Fallback for WebView builds without document-start scripts.
-                if (scriptHandler == null) view.evaluateJavascript(fullScript, null)
-            }
-        }
-
-        web.webChromeClient = object : WebChromeClient() {
-            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
-                if (fullscreenView != null) {
-                    callback.onCustomViewHidden(); return
-                }
-                fullscreenView = view
-                fullscreenCallback = callback
-                root.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
-                web.visibility = View.GONE
-                gear.visibility = View.GONE
-                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                hideSystemBars()
-            }
-
-            override fun onHideCustomView() {
-                val view = fullscreenView ?: return
-                root.removeView(view)
-                fullscreenView = null
-                fullscreenCallback = null
-                web.visibility = View.VISIBLE
-                gear.visibility = if (prefs.showSettingsButton) View.VISIBLE else View.GONE
-                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                hideSystemBars()
-            }
-        }
+        val firstUrl = if (intent?.action == ACTION_SIGN_IN) SIGN_IN_URL else START_URL
+        installTweaks(if (existing == null) firstUrl else null)
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -127,50 +67,204 @@ class MainActivity : Activity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
+        if (existing != null) handleIntent(intent)
+    }
 
-        applySettings()
-        if (savedInstanceState == null) web.loadUrl(START_URL) else web.restoreState(savedInstanceState)
+    /** Installs the built-in tweaks add-on, then loads YouTube so the tweaks run from the first page. */
+    private fun installTweaks(firstUrl: String?) {
+        val ready = { ext: WebExtension? ->
+            if (ext != null) {
+                Gecko.extension = ext
+                session.webExtensionController.setMessageDelegate(ext, messageDelegate, Gecko.NATIVE_APP)
+                Diag.extension = "installed (${ext.id})"
+            }
+            if (firstUrl != null) session.loadUri(firstUrl)
+        }
+        val known = Gecko.extension
+        if (known != null) {
+            ready(known)
+            return
+        }
+        Gecko.runtime(this).webExtensionController
+            .ensureBuiltIn(Gecko.EXTENSION_URI, Gecko.EXTENSION_ID)
+            .accept({ ext -> ready(ext) }, { e ->
+                Diag.extension = "failed: ${e?.message}"
+                if (firstUrl != null) session.loadUri(firstUrl)
+            })
+    }
+
+    private fun attachDelegates(s: GeckoSession) {
+        s.navigationDelegate = navigationDelegate
+        s.contentDelegate = contentDelegate
+        s.progressDelegate = progressDelegate
+        s.permissionDelegate = permissionDelegate
+        s.mediaSessionDelegate = mediaDelegate
+        Gecko.extension?.let { s.webExtensionController.setMessageDelegate(it, messageDelegate, Gecko.NATIVE_APP) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        when (intent?.action) {
+            ACTION_SIGN_IN -> session.loadUri(SIGN_IN_URL)
+            ACTION_HOME -> session.loadUri(START_URL)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         // Coming back from the settings screen: apply changes and reload.
         if (prefs.version != appliedVersion) {
-            applySettings()
-            web.reload()
+            appliedVersion = prefs.version
+            updateGear()
+            session.settings.userAgentMode = Gecko.userAgentMode(prefs.desktopMode)
+            session.reload()
         }
     }
 
     override fun onPause() {
         super.onPause()
-        // Deliberately no web.onPause(): that would stop audio.
-        // Safety net in case the page never reported that it is playing.
-        if (prefs.backgroundPlay) {
-            web.evaluateJavascript(IS_PLAYING_JS) { result ->
-                if (result == "true") startPlaybackService(true, "")
+        // The engine keeps playing on its own; the notification keeps Android from killing the app.
+        if (prefs.backgroundPlay && Player.playing) startPlaybackService(true, Player.title)
+    }
+
+    private fun onPlayState(isPlaying: Boolean, title: String?) {
+        Player.playing = isPlaying
+        if (!title.isNullOrBlank()) Player.title = title
+        Diag.lastPlayState = if (isPlaying) "playing" else "paused"
+        if (prefs.backgroundPlay) startPlaybackService(isPlaying, Player.title)
+    }
+
+    // --- Engine callbacks ---------------------------------------------------
+
+    private val portDelegate = object : WebExtension.PortDelegate {
+        override fun onPortMessage(message: Any, port: WebExtension.Port) {
+            val msg = message as? JSONObject ?: return
+            when (msg.optString("type")) {
+                "hello" -> Diag.scriptHost = msg.optString("host", "?")
+                "state" -> onPlayState(msg.optBoolean("playing"), msg.optString("title"))
+            }
+        }
+
+        override fun onDisconnect(port: WebExtension.Port) {
+            if (Player.port === port) {
+                Player.port = null
+                Diag.port = "disconnected"
             }
         }
     }
 
-    private fun applySettings() {
-        appliedVersion = prefs.version
-        gear.visibility = if (prefs.showSettingsButton && fullscreenView == null) View.VISIBLE else View.GONE
-
-        // Desktop mode: present as desktop Chrome so YouTube serves www.youtube.com, not m.youtube.com.
-        val mobileUa = WebSettings.getDefaultUserAgent(this)
-        web.settings.userAgentString = if (prefs.desktopMode) desktopUserAgent(mobileUa) else mobileUa
-
-        val asset = assets.open("inject.js").bufferedReader().use { it.readText() }
-        fullScript = "window.__tubeLiteCfg = ${prefs.toJson()};\n$asset"
-
-        scriptHandler?.remove()
-        scriptHandler = null
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            scriptHandler = WebViewCompat.addDocumentStartJavaScript(web, fullScript, YT_ORIGINS)
-            Diag.scriptMode = "document start"
-        } else {
-            Diag.scriptMode = "after page load (older WebView)"
+    private val messageDelegate = object : WebExtension.MessageDelegate {
+        override fun onConnect(port: WebExtension.Port) {
+            Player.port = port
+            Diag.port = "connected"
+            port.setDelegate(portDelegate)
+            port.postMessage(JSONObject().put("type", "config").put("cfg", JSONObject(prefs.toJson())))
         }
+    }
+
+    private val navigationDelegate = object : GeckoSession.NavigationDelegate {
+        override fun onLoadRequest(
+            session: GeckoSession,
+            request: GeckoSession.NavigationDelegate.LoadRequest
+        ): GeckoResult<AllowOrDeny>? {
+            val uri = Uri.parse(request.uri)
+            val scheme = uri.scheme?.lowercase()
+            if (scheme != "http" && scheme != "https") {
+                return if (scheme in INTERNAL_SCHEMES) GeckoResult.allow() else {
+                    openOutside(uri); GeckoResult.deny()
+                }
+            }
+            val host = uri.host ?: return GeckoResult.allow()
+            if (Gecko.isAllowedHost(host)) return GeckoResult.allow()
+            openOutside(uri)
+            return GeckoResult.deny()
+        }
+
+        override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
+            // Links that want a new tab: YouTube and Google open here, the rest in your browser.
+            val parsed = Uri.parse(uri)
+            if (Gecko.isAllowedHost(parsed.host ?: "")) session.loadUri(uri) else openOutside(parsed)
+            return null
+        }
+
+        override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
+            this@MainActivity.canGoBack = canGoBack
+        }
+    }
+
+    private val progressDelegate = object : GeckoSession.ProgressDelegate {
+        override fun onPageStart(session: GeckoSession, url: String) {
+            Diag.pageUrl = url
+        }
+    }
+
+    private val contentDelegate = object : GeckoSession.ContentDelegate {
+        override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
+            fullscreen = fullScreen
+            requestedOrientation = if (fullScreen) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+            updateGear()
+            hideSystemBars()
+        }
+    }
+
+    private val permissionDelegate = object : GeckoSession.PermissionDelegate {
+        override fun onContentPermissionRequest(
+            session: GeckoSession,
+            perm: GeckoSession.PermissionDelegate.ContentPermission
+        ): GeckoResult<Int>? {
+            val allow = when (perm.permission) {
+                GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE,
+                GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> true
+                // Google sign-in may ask for cookie access across its own sites.
+                GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS ->
+                    Gecko.isAllowedHost(Uri.parse(perm.uri).host ?: "")
+                else -> false
+            }
+            return GeckoResult.fromValue(
+                if (allow) GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                else GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+            )
+        }
+    }
+
+    private val mediaDelegate = object : MediaSession.Delegate {
+        override fun onActivated(session: GeckoSession, mediaSession: MediaSession) {
+            Player.mediaSession = mediaSession
+            Diag.engineMediaSession = "active"
+        }
+
+        override fun onDeactivated(session: GeckoSession, mediaSession: MediaSession) {
+            if (Player.mediaSession === mediaSession) Player.mediaSession = null
+            Diag.engineMediaSession = "inactive"
+        }
+
+        override fun onMetadata(session: GeckoSession, mediaSession: MediaSession, meta: MediaSession.Metadata) {
+            meta.title?.let { if (it.isNotBlank()) Player.title = it }
+        }
+
+        // Backup for when the tweaks script isn't connected.
+        override fun onPlay(session: GeckoSession, mediaSession: MediaSession) {
+            if (Player.port == null) onPlayState(true, null)
+        }
+
+        override fun onPause(session: GeckoSession, mediaSession: MediaSession) {
+            if (Player.port == null) onPlayState(false, null)
+        }
+    }
+
+    // --- UI -------------------------------------------------------------------
+
+    private fun updateGear() {
+        gear.visibility = if (prefs.showSettingsButton && !fullscreen) View.VISIBLE else View.GONE
     }
 
     private fun makeSettingsButton(): ImageButton {
@@ -208,22 +302,28 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
-            fullscreenView != null -> fullscreenCallback?.onCustomViewHidden()
-            web.canGoBack() -> web.goBack()
+            fullscreen -> session.exitFullScreen()
+            canGoBack -> session.goBack()
             else -> moveTaskToBack(true) // keep playing instead of closing
         }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        web.saveState(outState)
+    private fun openOutside(uri: Uri) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            // Nothing on the phone can open it.
+        }
     }
 
     override fun onDestroy() {
+        geckoView.releaseSession()
         if (isFinishing) {
             stopService(Intent(this, PlaybackService::class.java))
-            Player.detach()
-            web.destroy()
+            Player.port = null
+            Player.mediaSession = null
+            session.close()
+            Gecko.session = null
         }
         super.onDestroy()
     }
@@ -246,33 +346,13 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    /** Messages from inject.js. Called on a background thread. */
-    inner class Bridge {
-        @JavascriptInterface
-        fun scriptLoaded(host: String?) {
-            Diag.scriptHost = host ?: "?"
-        }
-
-        @JavascriptInterface
-        fun playing(isPlaying: Boolean, title: String?) {
-            Diag.lastPlayState = if (isPlaying) "playing" else "paused"
-            if (!prefs.backgroundPlay) return
-            runOnUiThread { startPlaybackService(isPlaying, title ?: "") }
-        }
-    }
-
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-        const val START_URL = "https://www.youtube.com/?app=desktop&persist_app=1"
-        val YT_ORIGINS = setOf("https://www.youtube.com", "https://m.youtube.com", "https://youtube.com")
-        private const val IS_PLAYING_JS =
-            "(function(){var v=document.querySelector('video');return !!(v&&!v.paused&&!v.ended);})()"
-
-        fun isYouTube(host: String) = host == "youtube.com" || host.endsWith(".youtube.com")
-
-        fun desktopUserAgent(mobileUa: String): String {
-            val chrome = Regex("Chrome/[\\d.]+").find(mobileUa)?.value ?: "Chrome/131.0.0.0"
-            return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $chrome Safari/537.36"
-        }
+        const val START_URL = "https://www.youtube.com/"
+        const val SIGN_IN_URL =
+            "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"
+        const val ACTION_SIGN_IN = "io.github.tukehub.tubelite.SIGN_IN"
+        const val ACTION_HOME = "io.github.tukehub.tubelite.HOME"
+        private val INTERNAL_SCHEMES = setOf("about", "data", "blob", "resource", "moz-extension", "javascript")
     }
 }
