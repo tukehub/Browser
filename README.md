@@ -17,6 +17,21 @@ YouTube API, just the website with injected CSS and JavaScript.
 | 7 | Hides end screens, info cards, Shorts shelves, pause overlay | `inject.js` → `HIDE` |
 | 8 | First tap shows controls, second tap plays/pauses | `inject.js` → `TAP_EVENTS` |
 
+## Settings
+
+Tap the round gear button (bottom right) or long-press the app icon and pick
+**Tube Lite settings**. You can change:
+
+- Desktop or mobile YouTube
+- Page width (how zoomed out the desktop page is); pinch zoom also works
+- Background play, first-tap-shows-controls
+- What to hide: end screens, info cards, Shorts, pause overlay, spare player buttons
+- Your own CSS: paste rules, or one selector per line to hide it
+- A Diagnostics section that shows whether the script ran, the WebView version,
+  whether the playback service is running and the battery setting
+
+Changes apply when you go back to the video (the page reloads).
+
 ## Known limits
 
 - **Signed out.** Google blocks signing in to Google accounts inside embedded
