@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Tube Lite</string>
+    <string name="channel_name">Playback</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="close">Close</string>
+</resources>

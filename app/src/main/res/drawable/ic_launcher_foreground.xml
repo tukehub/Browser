@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Rounded play button inside the adaptive icon safe zone -->
+    <path
+        android:fillColor="#FF6B4A"
+        android:pathData="M36,38 Q36,32 41.5,35 L72,51.5 Q77,54 72,56.5 L41.5,73 Q36,76 36,70 Z" />
+</vector>
