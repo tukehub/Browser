@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "ArTube tweaks",
-  "version": "0.3.13",
+  "version": "0.3.14",
   "description": "Background play and visual tweaks for YouTube, built into ArTube.",
   "browser_specific_settings": {
     "gecko": { "id": "tweaks@tubelite.tukehub.github.io" }

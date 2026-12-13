@@ -98,7 +98,7 @@ class MainActivity : Activity() {
         val ready = { ext: WebExtension? ->
             if (ext != null) {
                 Gecko.extension = ext
-                session.webExtensionController.setMessageDelegate(ext, messageDelegate, Gecko.NATIVE_APP)
+                session.webExtensionController.setMessageDelegate(ext, messageDelegateFor(session), Gecko.NATIVE_APP)
                 Diag.extension = "installed (${ext.id})"
             }
             if (firstUrl != null) session.loadUri(firstUrl)
@@ -122,7 +122,7 @@ class MainActivity : Activity() {
         s.progressDelegate = progressDelegate
         s.permissionDelegate = permissionDelegate
         s.mediaSessionDelegate = mediaDelegate
-        Gecko.extension?.let { s.webExtensionController.setMessageDelegate(it, messageDelegate, Gecko.NATIVE_APP) }
+        Gecko.extension?.let { s.webExtensionController.setMessageDelegate(it, messageDelegateFor(s), Gecko.NATIVE_APP) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -169,11 +169,14 @@ class MainActivity : Activity() {
 
     // --- Engine callbacks ---------------------------------------------------
 
-    private val portDelegate = object : WebExtension.PortDelegate {
+    // Each tab gets its own delegates, so every message is known to come from
+    // that tab. (0.3.13 asked the port which tab sent it; the engine said
+    // "none", the mini took its own messages for the screen's and closed itself.)
+    private fun portDelegateFor(tab: GeckoSession) = object : WebExtension.PortDelegate {
         override fun onPortMessage(message: Any, port: WebExtension.Port) {
             val msg = message as? JSONObject ?: return
-            val from = port.sender.session
-            val onScreen = from == null || from === session
+            val from: GeckoSession = tab
+            val onScreen = from === session
             when (msg.optString("type")) {
                 "hello" -> if (onScreen) Diag.scriptHost = msg.optString("host", "?")
                 "loc" -> if (onScreen) {
@@ -184,7 +187,7 @@ class MainActivity : Activity() {
                     if (Gecko.miniSession != null && isPlayPath(mainPath)) closeMini()
                 }
                 "mini" -> if (onScreen && Gecko.miniSession == null) enterMini(msg.optString("back"))
-                "pipinfo" -> if (from != null && from === Gecko.miniSession) {
+                "pipinfo" -> if (from === Gecko.miniSession) {
                     val state = when {
                         msg.isNull("paused") -> "no video"
                         msg.optBoolean("paused") -> "paused"
@@ -217,17 +220,17 @@ class MainActivity : Activity() {
         }
     }
 
-    private val messageDelegate = object : WebExtension.MessageDelegate {
+    private fun messageDelegateFor(tab: GeckoSession) = object : WebExtension.MessageDelegate {
         override fun onConnect(port: WebExtension.Port) {
-            val from = port.sender.session
-            if (from != null) Gecko.ports[from] = port
+            val from: GeckoSession = tab
+            Gecko.ports[from] = port
             if (isPlayerSession(from)) {
                 Player.port = port
                 Diag.port = "connected"
             }
-            port.setDelegate(portDelegate)
+            port.setDelegate(portDelegateFor(tab))
             postConfig(port)
-            if (from != null && from === Gecko.miniSession) port.postMessage(JSONObject().put("type", "pip").put("on", true))
+            if (from === Gecko.miniSession) port.postMessage(JSONObject().put("type", "pip").put("on", true))
             // While the mini plays, the browsing tab keeps its feed previews quiet.
             else if (Gecko.miniSession != null) port.postMessage(JSONObject().put("type", "quiet").put("on", true))
         }
