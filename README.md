@@ -48,7 +48,7 @@ Changes apply when you go back to the video (the page reloads).
   "embedded in a different application". To Google this app looks like Firefox,
   so it should pass, but Google can change that at any time.
 - **No ad blocking**, on purpose.
-- **Bigger APK** (about 70 MB): the Firefox engine ships inside the app.
+- **Bigger APK** (about 115 MB): the Firefox engine ships inside the app.
 - **Selectors drift.** YouTube renames classes now and then. When something
   reappears, add the selector under Your own CSS, or update `buildCss` in `content.js`.
 
