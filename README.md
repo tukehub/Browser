@@ -12,7 +12,7 @@ plus a small built-in add-on with my CSS and JavaScript.
 
 | # | Tweak | Where |
 |---|-------|-------|
-| 1 | No browser bar, system bars hidden (swipe to show) | `MainActivity.hideSystemBars` |
+| 1 | No browser bar; phone status bar (time, battery) shown, hidden in fullscreen; navigation bar hidden (swipe to show) | `MainActivity.hideSystemBars` |
 | 2 | Own home-screen icon, no browser badge | `res/mipmap-anydpi-v26` |
 | 3 | Desktop layout fits portrait at a page width you pick, pinch zoom on | `content.js` → `applyViewport` |
 | 4 | Real fullscreen video, turns to landscape | `ContentDelegate.onFullScreen` |

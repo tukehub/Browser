@@ -16,6 +16,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -50,6 +51,7 @@ class MainActivity : Activity() {
         gear = makeSettingsButton()
         root.addView(gear)
         setContentView(root)
+        watchInsets()
         hideSystemBars()
         updateGear()
 
@@ -121,6 +123,7 @@ class MainActivity : Activity() {
         if (prefs.version != appliedVersion) {
             appliedVersion = prefs.version
             updateGear()
+            hideSystemBars()
             session.settings.userAgentMode = Gecko.userAgentMode(prefs.desktopMode)
             session.reload()
         }
@@ -297,12 +300,35 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Fullscreen video hides every system bar. Otherwise the phone's status bar
+     * (time, battery) stays if that setting is on, and the page starts below it.
+     */
     private fun hideSystemBars() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        val showStatus = prefs.showStatusBar && !fullscreen
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
+            if (showStatus) {
+                show(WindowInsetsCompat.Type.statusBars())
+                hide(WindowInsetsCompat.Type.navigationBars())
+                isAppearanceLightStatusBars = false   // white icons on the black strip
+            } else {
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+        ViewCompat.requestApplyInsets(root)
+    }
+
+    private fun watchInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val top = if (prefs.showStatusBar && !fullscreen) {
+                insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars()).top
+            } else 0
+            view.setPadding(0, top, 0, 0)
+            insets
+        }
+    }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
