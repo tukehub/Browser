@@ -199,7 +199,29 @@
     } finally { ownClick = false; }
   };
 
+  // Mobile YouTube has no miniplayer button, so ArTube makes its own: the
+  // player box floats in the corner while you scroll the page under it.
+  // Tap it or swipe it up to bring it back.
+  let miniEl = null;
+  const enterMini = (player) => {
+    if (miniEl) return;
+    player = player.closest('#player-container-id') || player.closest('ytm-player') || player;
+    miniEl = player;
+    player.classList.add('artube-mini');
+    document.documentElement.classList.add('artube-mini-on');
+    feedback('↓ mini');
+    send({ type: 'swipe', dir: 'down', result: 'ArTube mini (mobile YouTube)' });
+  };
+  const exitMini = (why) => {
+    if (!miniEl) return;
+    miniEl.classList.remove('artube-mini');
+    document.documentElement.classList.remove('artube-mini-on');
+    miniEl = null;
+    send({ type: 'swipe', dir: 'up', result: 'mini closed (' + why + ')' });
+  };
+
   const openMiniplayer = (player) => {
+    if (isMobileSite() && !findButton(player, MINI_SELECTORS, MINI_LABEL)) { enterMini(player); return; }
     const startPath = location.pathname;
     const tries = [];
     const button = findButton(player, MINI_SELECTORS, MINI_LABEL);
@@ -284,6 +306,16 @@
   window.addEventListener('touchend', (e) => {
     const s = swipe;
     swipe = null;
+    if (s && !s.vertical && miniEl && miniEl.contains(s.player)) {
+      const t0 = e.changedTouches[0];
+      if (Math.hypot(t0.clientX - s.x, t0.clientY - s.y) < 15) {
+        swipedAt = e.timeStamp;            // swallows the click that follows
+        e.stopImmediatePropagation();
+        if (e.cancelable) e.preventDefault();
+        exitMini('tap');
+        return;
+      }
+    }
     if (!s || !s.vertical) return;
     const t = e.changedTouches[0];
     const dy = t.clientY - s.y;
@@ -299,6 +331,10 @@
     e.stopImmediatePropagation();
     if (e.cancelable) e.preventDefault();
 
+    if (miniEl) {
+      if (dy < 0) { exitMini('swipe up'); feedback('↑ full size'); }
+      return;
+    }
     if (dy > 0) {
       if (isFullscreen()) {
         document.exitFullscreen().catch(() => {});
@@ -345,6 +381,18 @@
   // ---------------------------------------------------------------------------
   // Hiding things.
   // ---------------------------------------------------------------------------
+  const MINI_CSS = [
+    '.artube-mini { position: fixed !important; top: auto !important; left: auto !important; right: 8px !important;',
+    '  bottom: 64px !important; width: 52vw !important; height: calc(52vw * 9 / 16) !important; min-height: 0 !important;',
+    '  z-index: 2147483000 !important; border-radius: 10px !important; overflow: hidden !important;',
+    '  box-shadow: 0 6px 20px rgba(0,0,0,.55) !important; background: #000 !important; }',
+    '.artube-mini #movie_player, .artube-mini .html5-video-player, .artube-mini .html5-video-container,',
+    '.artube-mini video { width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; }',
+    '.artube-mini video { object-fit: contain !important; }',
+    '.artube-mini #player-control-overlay, .artube-mini .player-controls-content, .artube-mini ytm-custom-control,',
+    '.artube-mini .ytp-chrome-bottom, .artube-mini .ytp-chrome-top { display: none !important; }',
+  ].join('\n') + '\n';
+
   const buildCss = () => {
     const hide = [];
     if (cfg.hideEndScreens) hide.push('.ytp-ce-element', '.ytp-endscreen-content', '.html5-endscreen');
@@ -360,7 +408,7 @@
       'ytm-reel-shelf-renderer'
     );
     // Vertical drags on the video are swipes, not page scrolls.
-    const touch = cfg.swipeGestures ? '#movie_player, #player-container-id, ytm-player { touch-action: pan-x pinch-zoom !important; }\n' : '';
+    const touch = cfg.swipeGestures ? '#movie_player, #player-container-id, ytm-player { touch-action: pan-x pinch-zoom !important; }\n' + MINI_CSS : '';
     if (cfg.hidePlayerButtons) hide.push(
       '.ytp-miniplayer-button', '.ytp-size-button', '.ytp-remote-button', '.ytp-pip-button'
     );
