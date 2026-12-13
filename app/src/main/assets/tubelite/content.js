@@ -147,8 +147,29 @@
   const SWIPE_MIN = 60;        // CSS pixels
   const SWIPE_MAX_MS = 900;
 
-  const playerFrom = (el) => el && el.closest && el.closest('#movie_player');
-  const inControls = (el) => el.closest('.ytp-chrome-bottom, .ytp-chrome-top, .ytp-ce-element, button, a, input');
+  // Desktop YouTube keeps everything inside #movie_player. Mobile YouTube
+  // (m.youtube.com) puts its control overlay next to it, so touches land
+  // outside #movie_player; take the whole player box there.
+  const isMobileSite = () => location.hostname.startsWith('m.');
+  const playerFrom = (el) => {
+    if (!el || !el.closest) return null;
+    if (isMobileSite()) return el.closest('#player-container-id, ytm-player, .player-container, #player');
+    return el.closest('#movie_player');
+  };
+  const inControls = (el) => el.closest('.ytp-chrome-bottom, .ytp-chrome-top, .ytp-ce-element, ' +
+    '.player-controls-bottom, .player-controls-top, ytm-progress-bar, .ytm-progress-bar, button, a, input');
+  // First button in the player whose class or label matches.
+  const findButton = (root, selectors, label) => {
+    const hit = root.querySelector(selectors);
+    if (hit) return hit;
+    if (!label) return null;
+    return [...root.querySelectorAll('button, [role="button"]')]
+      .find((b) => label.test(b.getAttribute('aria-label') || b.getAttribute('title') || '')) || null;
+  };
+  const MINI_SELECTORS = '.ytp-miniplayer-button, .player-collapse-button, .ytm-collapse-button, [class*="collapse-button"]';
+  const MINI_LABEL = /mini ?player|minimi[sz]e|collapse/i;
+  const FULL_SELECTORS = '.ytp-fullscreen-button, .fullscreen-icon, [class*="fullscreen-button"]';
+  const FULL_LABEL = /full ?screen/i;
   const isFullscreen = () => !!document.fullscreenElement;
   const swipeInProgress = (e) => (swipe && swipe.vertical) || e.timeStamp - swipedAt < 500;
   let ownClick = false;
@@ -160,8 +181,10 @@
     if (app && app.hasAttribute('miniplayer-is-active')) return true;
     const mini = document.querySelector('ytd-miniplayer');
     if (mini && mini.hasAttribute('active')) return true;
+    const mobileMini = document.querySelector('ytm-miniplayer, ytm-mini-player, .ytm-miniplayer, [class*="miniplayer"]:not(button)');
+    if (isMobileSite() && mobileMini && mobileMini.getBoundingClientRect().height > 0) return true;
     // Opening the miniplayer sends the page back to where you came from.
-    return startPath === '/watch' && location.pathname !== '/watch' && !!mini;
+    return startPath === '/watch' && location.pathname !== '/watch' && !!(mini || mobileMini);
   };
 
   // Tries YouTube's miniplayer button first, then its "i" keyboard shortcut,
@@ -179,7 +202,7 @@
   const openMiniplayer = (player) => {
     const startPath = location.pathname;
     const tries = [];
-    const button = player.querySelector('.ytp-miniplayer-button');
+    const button = findButton(player, MINI_SELECTORS, MINI_LABEL);
     if (button) { press(button); tries.push('button'); }
     else { pressKey('i', 73); tries.push('i key'); }
     const check = (step) => setTimeout(() => {
@@ -193,7 +216,7 @@
         tries.push('i key');
         check(1);
       } else {
-        feedback('↓ YouTube refused the miniplayer');
+        feedback(isMobileSite() && !button ? '↓ mobile YouTube: no miniplayer button' : '↓ YouTube refused the miniplayer');
         send({ type: 'swipe', dir: 'down', result: 'miniplayer did not open (tried ' + (tries.join(', ') || 'nothing') + ', button ' + (button ? 'found' : 'missing') + ')' });
       }
     }, 450);
@@ -285,7 +308,7 @@
         openMiniplayer(s.player);
       }
     } else if (!isFullscreen()) {
-      const full = s.player.querySelector('.ytp-fullscreen-button');
+      const full = findButton(s.player, FULL_SELECTORS, FULL_LABEL);
       if (full) press(full);
       feedback(full ? '↑ fullscreen' : '↑ no fullscreen button');
       send({ type: 'swipe', dir: 'up', result: full ? 'fullscreen button' : 'no fullscreen button' });
@@ -337,7 +360,7 @@
       'ytm-reel-shelf-renderer'
     );
     // Vertical drags on the video are swipes, not page scrolls.
-    const touch = cfg.swipeGestures ? '#movie_player { touch-action: pan-x pinch-zoom !important; }\n' : '';
+    const touch = cfg.swipeGestures ? '#movie_player, #player-container-id, ytm-player { touch-action: pan-x pinch-zoom !important; }\n' : '';
     if (cfg.hidePlayerButtons) hide.push(
       '.ytp-miniplayer-button', '.ytp-size-button', '.ytp-remote-button', '.ytp-pip-button'
     );
