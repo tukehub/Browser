@@ -10,4 +10,5 @@ object Diag {
     @Volatile var engineMediaSession: String = "inactive"
     @Volatile var videoTouches: Int = 0
     @Volatile var lastSwipe: String = "none yet"
+    @Volatile var mini: String = "not used yet"
 }

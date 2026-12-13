@@ -201,6 +201,7 @@ class SettingsActivity : Activity() {
             appendLine("Last video state: ${Diag.lastPlayState}")
             appendLine("Touches on the video: ${Diag.videoTouches}")
             appendLine("Last swipe: ${Diag.lastSwipe}")
+            appendLine("Floating mini: ${Diag.mini}")
             appendLine("Other apps' sound: ${AudioFocus.lastEvent}")
             appendLine("Playback service running: ${PlaybackService.running}")
             appendLine("Notifications allowed: ${nm.areNotificationsEnabled()}")

@@ -26,6 +26,15 @@
   // ---------------------------------------------------------------------------
   let port = null;
   let lastBrowseUrl = '';
+  // Set by the app while the floating mini plays: this tab plays nothing
+  // outside a video page (no feed previews talking over the mini).
+  let quiet = false;
+  document.addEventListener('play', (e) => {
+    const p = location.pathname;
+    if (quiet && !p.startsWith('/watch') && !p.startsWith('/shorts') && e.target && e.target.pause) {
+      try { e.target.pause(); } catch (err) {}
+    }
+  }, true);
   const send = (msg) => { try { port && port.postMessage(msg); } catch (e) {} };
   try {
     port = browser.runtime.connectNative('tubelite');
@@ -35,6 +44,7 @@
       else if (msg.type === 'cmd') command(msg.cmd, msg.ms);
       else if (msg.type === 'report') report(true);
       else if (msg.type === 'pip') setPip(!!msg.on);
+      else if (msg.type === 'quiet') quiet = !!msg.on;
     });
     port.onDisconnect.addListener(() => { port = null; });
     send({ type: 'hello', host: location.host });

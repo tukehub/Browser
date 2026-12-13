@@ -58,7 +58,7 @@ class MainActivity : Activity() {
         appliedVersion = prefs.version
 
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        geckoView = GeckoView(this)
+        geckoView = if (Gecko.miniSession != null) browseGeckoView() else GeckoView(this)
         root.addView(geckoView, FrameLayout.LayoutParams(MATCH, MATCH))
         gear = makeSettingsButton()
         root.addView(gear)
@@ -74,7 +74,11 @@ class MainActivity : Activity() {
         geckoView.setSession(session)
         Gecko.miniSession?.let {
             attachDelegates(it)
-            showMiniView(it)
+            val v = GeckoView(this)
+            root.addView(v, miniParams())
+            v.setSession(it)
+            miniView = v
+            shrinkToMini(v)
         }
 
         val firstUrl = if (intent?.action == ACTION_SIGN_IN) SIGN_IN_URL else START_URL
@@ -215,6 +219,8 @@ class MainActivity : Activity() {
             port.setDelegate(portDelegate)
             postConfig(port)
             if (from != null && from === Gecko.miniSession) port.postMessage(JSONObject().put("type", "pip").put("on", true))
+            // While the mini plays, the browsing tab keeps its feed previews quiet.
+            else if (Gecko.miniSession != null) port.postMessage(JSONObject().put("type", "quiet").put("on", true))
         }
     }
 
@@ -447,10 +453,15 @@ class MainActivity : Activity() {
 
     // --- Floating mini ----------------------------------------------------------
 
-    /** Moves the playing tab into the floating window and opens a browsing tab on [backUrl]. */
+    // The playing tab never leaves its view: moving a tab to another view
+    // drops its picture and stalls the video (0.3.11). Instead its view shrinks
+    // into the corner, and the browsing tab gets a new full-size view under it.
+
+    /** Shrinks the playing tab to the floating mini and opens a browsing tab on [backUrl]. */
     private fun enterMini(backUrl: String) {
         if (Gecko.miniSession != null || fullscreen) return
         val playing = session
+        val playingView = geckoView
         val browse = Gecko.newSession(this, prefs.desktopMode)
         attachDelegates(browse)
         Gecko.miniSession = playing
@@ -458,39 +469,56 @@ class MainActivity : Activity() {
         canGoBack = false
         Gecko.session = browse
         session = browse
-        geckoView.releaseSession()
-        geckoView.setSession(browse)
+        val browseView = browseGeckoView()
+        root.addView(browseView, 0, FrameLayout.LayoutParams(MATCH, MATCH))
+        browseView.setSession(browse)
+        geckoView = browseView
+        miniView = playingView
+        shrinkToMini(playingView)
         browse.loadUri(backUrl.ifBlank { START_URL })
-        showMiniView(playing)
+        Diag.mini = "floating (was ${if (Player.playing) "playing" else "paused"})"
         Gecko.ports[playing]?.let {
             Player.port = it
             it.postMessage(JSONObject().put("type", "pip").put("on", true))
         }
     }
 
-    /** Tap on the mini: its tab fills the screen again and the browsing tab closes. */
+    /** Tap on the mini: it fills the screen again and the browsing tab closes. */
     private fun expandMini() {
         val mini = Gecko.miniSession ?: return
+        val playingView = miniView ?: return
         val browse = session
-        removeMiniView()
-        Gecko.miniSession = null
-        geckoView.releaseSession()
+        val browseView = geckoView
+        removeMiniOverlay()
+        playingView.translationX = 0f
+        playingView.translationY = 0f
+        playingView.layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
+        browseView.releaseSession()
+        root.removeView(browseView)
         Gecko.ports.remove(browse)
         browse.close()
+        Gecko.miniSession = null
         Gecko.session = mini
         session = mini
+        geckoView = playingView
+        miniView = null
         canGoBack = miniCanGoBack
-        geckoView.setSession(mini)
         Gecko.ports[mini]?.let {
             Player.port = it
             it.postMessage(JSONObject().put("type", "pip").put("on", false))
         }
+        Diag.mini = "back to full size"
     }
 
     /** The mini's close button, or another video opened: the mini's tab closes. */
     private fun closeMini() {
         val mini = Gecko.miniSession ?: return
-        removeMiniView()
+        removeMiniOverlay()
+        miniView?.let {
+            it.releaseSession()
+            root.removeView(it)
+        }
+        miniView = null
         Gecko.miniSession = null
         Gecko.ports.remove(mini)
         mini.close()
@@ -498,36 +526,36 @@ class MainActivity : Activity() {
         Player.port = Gecko.ports[session]
         onPlayState(false, null)
         // The tab on screen says again what it's playing, if anything.
+        Player.port?.postMessage(JSONObject().put("type", "quiet").put("on", false))
         Player.port?.postMessage(JSONObject().put("type", "report"))
+        Diag.mini = "closed"
     }
 
-    private fun removeMiniView() {
-        miniView?.releaseSession()
+    /** Drawn as a texture, so the mini's own picture shows on top of it. */
+    private fun browseGeckoView() = GeckoView(this).apply { setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW) }
+
+    private fun miniParams(): FrameLayout.LayoutParams {
+        val w = (resources.displayMetrics.widthPixels * 0.46f).toInt()
+        return FrameLayout.LayoutParams(w, w * 9 / 16, Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, dp(10), dp(128))
+        }
+    }
+
+    private fun removeMiniOverlay() {
         miniBox?.let { root.removeView(it) }
         miniBox = null
-        miniView = null
     }
 
-    private fun showMiniView(s: GeckoSession) {
-        removeMiniView()
-        val w = (resources.displayMetrics.widthPixels * 0.46f).toInt()
-        val h = w * 9 / 16
-        val view = GeckoView(this).apply { setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW) }
-        val box = FrameLayout(this).apply {
-            layoutParams = FrameLayout.LayoutParams(w, h, Gravity.BOTTOM or Gravity.END).apply {
-                setMargins(0, 0, dp(10), dp(128))
-            }
-            background = GradientDrawable().apply {
-                setColor(Color.BLACK)
-                cornerRadius = dp(10).toFloat()
-            }
-            clipToOutline = true
-            elevation = dp(8).toFloat()
-        }
-        box.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
-        // Catches every touch, so the page under it never gets a stray tap.
+    /** Puts [view] in the corner, with a touch layer and a close button over it. */
+    private fun shrinkToMini(view: GeckoView) {
+        removeMiniOverlay()
+        view.translationX = 0f
+        view.translationY = 0f
+        view.layoutParams = miniParams()
+        val overlay = FrameLayout(this).apply { layoutParams = miniParams() }
+        // Catches every touch, so the page in the mini never gets a stray tap.
         val catcher = View(this)
-        box.addView(catcher, FrameLayout.LayoutParams(MATCH, MATCH))
+        overlay.addView(catcher, FrameLayout.LayoutParams(MATCH, MATCH))
         val close = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
             background = GradientDrawable().apply {
@@ -539,18 +567,17 @@ class MainActivity : Activity() {
             contentDescription = "Close mini player"
             setOnClickListener { closeMini() }
         }
-        box.addView(close, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply {
+        overlay.addView(close, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply {
             setMargins(0, dp(4), dp(4), 0)
         })
-        catcher.setOnTouchListener(miniTouch(box))
-        root.addView(box)
-        view.setSession(s)
-        miniBox = box
-        miniView = view
+        catcher.setOnTouchListener(miniTouch(listOf(view, overlay)))
+        root.addView(overlay)
+        miniBox = overlay
     }
 
     /** Drag to move the mini, tap to bring it back full size. */
-    private fun miniTouch(box: View): View.OnTouchListener {
+    private fun miniTouch(parts: List<View>): View.OnTouchListener {
+        val box = parts.first()
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var downX = 0f
         var downY = 0f
@@ -572,8 +599,9 @@ class MainActivity : Activity() {
                         // Stay on screen: the box sits at the bottom right, 10 dp in and 128 dp up.
                         val minX = -(root.width - box.width - dp(20)).toFloat()
                         val minY = -(root.height - root.paddingTop - box.height - dp(138)).toFloat()
-                        box.translationX = (startX + dx).coerceIn(minX.coerceAtMost(0f), 0f)
-                        box.translationY = (startY + dy).coerceIn(minY.coerceAtMost(0f), dp(118).toFloat())
+                        val x = (startX + dx).coerceIn(minX.coerceAtMost(0f), 0f)
+                        val y = (startY + dy).coerceIn(minY.coerceAtMost(0f), dp(118).toFloat())
+                        parts.forEach { it.translationX = x; it.translationY = y }
                     }
                 }
                 MotionEvent.ACTION_UP -> if (!moved) expandMini()
