@@ -329,7 +329,6 @@ class MainActivity : Activity() {
             insets
         }
     }
-    }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
